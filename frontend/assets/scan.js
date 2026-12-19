@@ -17,9 +17,13 @@ const transcriptInput = document.querySelector("#transcript-input");
 const downloadText = document.querySelector("#download-text");
 const savePage = document.querySelector("#save-page");
 const pageTitle = document.querySelector("#page-title");
+const pageSubject = document.querySelector("#page-subject");
 const saveStatus = document.querySelector("#save-status");
 const searchLibrary = document.querySelector("#search-library");
 const libraryQuery = document.querySelector("#library-query");
+const librarySubject = document.querySelector("#library-subject");
+const subjectOptions = document.querySelector("#subject-options");
+const pageEditor = document.querySelector("#page-editor");
 const libraryStatus = document.querySelector("#library-status");
 const libraryPages = document.querySelector("#library-pages");
 
@@ -57,6 +61,7 @@ function clearScan() {
   scanImage = null;
   pageId = null;
   savePage.hidden = true;
+  pageSubject.value = "";
   savePage.querySelector("button").disabled = false;
   showStatus(saveStatus, "");
 
@@ -208,23 +213,55 @@ downloadText.addEventListener("click", () => {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 });
 
-async function refreshLibrary() {
+function editPage(page) {
+  const editor = pageEditor.content.cloneNode(true);
+  const form = editor.querySelector("form");
+  const button = form.querySelector("button");
+  const message = form.querySelector("p");
+  for (const field of ["title", "subject", "transcript"]) {
+    form.elements.namedItem(field).value = page[field];
+  }
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    button.disabled = true;
+    showStatus(message, "Saving changes…");
+    try {
+      await upload(`/pages/${page.id}`, new FormData(form), undefined, "The changes could not be saved.", "PATCH");
+      await refreshLibrary(page.id);
+    } catch (error) {
+      showStatus(message, error.message, true);
+    } finally {
+      button.disabled = false;
+    }
+  });
+  return editor;
+}
+
+async function refreshLibrary(expandedId) {
   activeSearch?.abort();
   const controller = new AbortController();
   activeSearch = controller;
   const query = libraryQuery.value.trim();
+  const subject = librarySubject.value.trim();
+  const params = new URLSearchParams({ q: query, subject });
   try {
-    const response = await fetch(`/pages?q=${encodeURIComponent(query)}`, { signal: controller.signal });
-    if (!response.ok) throw new Error("The library could not be loaded.");
-    const pages = await response.json();
+    const [pagesResponse, subjectsResponse] = await Promise.all([
+      fetch(`/pages?${params}`, { signal: controller.signal }),
+      fetch("/subjects", { signal: controller.signal }),
+    ]);
+    if (!pagesResponse.ok || !subjectsResponse.ok) throw new Error("The library could not be loaded.");
+    const [pages, subjects] = await Promise.all([pagesResponse.json(), subjectsResponse.json()]);
     if (activeSearch !== controller) return;
+    subjectOptions.replaceChildren(...subjects.map((name) => new Option(name, name)));
     libraryPages.replaceChildren();
 
     for (const page of pages) {
       const item = document.createElement("li");
       const details = document.createElement("details");
+      details.open = page.id === expandedId;
       const title = document.createElement("summary");
       title.textContent = page.title;
+      if (page.subject) title.append(` · ${page.subject}`);
       const text = document.createElement("p");
       text.textContent = page.transcript || "No transcript saved.";
       const link = document.createElement("a");
@@ -233,12 +270,12 @@ async function refreshLibrary() {
       link.target = "_blank";
       link.rel = "noopener";
       link.textContent = "Open scan PNG";
-      details.append(title, text, link);
+      details.append(title, text, link, editPage(page));
       item.append(details);
       libraryPages.append(item);
     }
 
-    const emptyMessage = query ? "No matching pages." : "No saved pages yet.";
+    const emptyMessage = query || subject ? "No matching pages." : "No saved pages yet.";
     showStatus(libraryStatus, pages.length ? "" : emptyMessage);
   } catch (error) {
     if (activeSearch === controller) showStatus(libraryStatus, error.message, true);

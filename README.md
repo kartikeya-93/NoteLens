@@ -101,10 +101,11 @@ On macOS with Swift installed, click **Read text** on a cleaned scan to run
 Apple Vision locally. Review the editable text and click **Download TXT** to
 keep your corrections after leaving the page or starting another scan.
 
-Enter a title and click **Save to library** to keep the PNG and current
-transcript together. Saving the same scan again updates its entry. Search the
-library by title or transcript text, then expand an entry to read it or open
-its scan. The local SQLite library lives at `results/library.sqlite3`. Set
+Enter a title and optional subject, then click **Save to library** to keep the
+PNG and current transcript together. Search by title or transcript text and
+filter by subject. Expand a saved page to open its scan or choose **Edit details**
+to update its title, subject, or transcript. The local SQLite library lives at
+`results/library.sqlite3`. Set
 `NOTELENS_LIBRARY_PATH` to use a different database file.
 
 The workspace uses `POST /scan`, available in the [API reference](http://127.0.0.1:8000/docs).

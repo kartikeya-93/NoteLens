@@ -10,35 +10,57 @@ class Library:
     def __init__(self, path: Path):
         self.path = path
         path.parent.mkdir(parents=True, exist_ok=True)
-        with closing(sqlite3.connect(path)) as connection:
+        with closing(sqlite3.connect(path)) as connection, connection:
+            connection.execute("BEGIN IMMEDIATE")
             connection.execute("""
                 CREATE TABLE IF NOT EXISTS pages (
                     id TEXT PRIMARY KEY,
                     title TEXT NOT NULL,
+                    subject TEXT NOT NULL DEFAULT '',
                     transcript TEXT NOT NULL,
                     png BLOB NOT NULL,
                     updated_at TEXT NOT NULL
                 )
             """)
+            columns = {row[1] for row in connection.execute("PRAGMA table_info(pages)")}
+            if "subject" not in columns:
+                connection.execute("ALTER TABLE pages ADD COLUMN subject TEXT NOT NULL DEFAULT ''")
 
-    def save(self, page_id: UUID, title: str, transcript: str, png: bytes) -> None:
+    def save(self, page_id: UUID, title: str, transcript: str, png: bytes, subject: str = "") -> None:
         with closing(sqlite3.connect(self.path)) as connection, connection:
             connection.execute("""
-                INSERT INTO pages (id, title, transcript, png, updated_at)
-                VALUES (?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+                INSERT INTO pages (id, title, subject, transcript, png, updated_at)
+                VALUES (?, ?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
                 ON CONFLICT(id) DO UPDATE SET title=excluded.title,
-                    transcript=excluded.transcript, png=excluded.png, updated_at=excluded.updated_at
-            """, (str(page_id), title, transcript, png))
+                    subject=excluded.subject, transcript=excluded.transcript,
+                    png=excluded.png, updated_at=excluded.updated_at
+            """, (str(page_id), title, subject, transcript, png))
 
-    def search(self, query: str) -> list[dict[str, str]]:
+    def update(self, page_id: UUID, title: str, subject: str, transcript: str) -> bool:
+        with closing(sqlite3.connect(self.path)) as connection, connection:
+            result = connection.execute("""
+                UPDATE pages SET title=?, subject=?, transcript=?,
+                    updated_at=strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+                WHERE id=?
+            """, (title, subject, transcript, str(page_id)))
+            return result.rowcount == 1
+
+    def subjects(self) -> list[str]:
+        with closing(sqlite3.connect(self.path)) as connection:
+            rows = connection.execute("SELECT DISTINCT subject FROM pages WHERE subject <> '' ORDER BY subject")
+            subjects = {subject.casefold(): subject for subject, in rows}
+            return [subjects[key] for key in sorted(subjects)]
+
+    def search(self, query: str, subject: str = "") -> list[dict[str, str]]:
         with closing(sqlite3.connect(self.path)) as connection:
             connection.row_factory = sqlite3.Row
             connection.create_function("casefold", 1, str.casefold, deterministic=True)
             rows = connection.execute("""
-                SELECT id, title, transcript, updated_at FROM pages
-                WHERE instr(casefold(title), ?) > 0 OR instr(casefold(transcript), ?) > 0
+                SELECT id, title, subject, transcript, updated_at FROM pages
+                WHERE (? = '' OR casefold(subject) = ?)
+                  AND (instr(casefold(title), ?) > 0 OR instr(casefold(transcript), ?) > 0)
                 ORDER BY updated_at DESC, rowid DESC
-            """, (query.casefold(), query.casefold()))
+            """, (subject, subject.casefold(), query.casefold(), query.casefold()))
             return [dict(row) for row in rows]
 
     def image(self, page_id: UUID) -> bytes | None:

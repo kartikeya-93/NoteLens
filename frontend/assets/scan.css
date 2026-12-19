@@ -344,3 +344,28 @@ h2 {
 #library-pages p {
   white-space: pre-wrap;
 }
+
+.page-editor {
+  margin-top: 0.7rem;
+}
+
+.page-editor form {
+  display: grid;
+  gap: 0.65rem;
+  margin-top: 0.65rem;
+}
+
+.page-editor input,
+.page-editor textarea {
+  display: block;
+  width: 100%;
+  margin-top: 0.25rem;
+  padding: 0.6rem;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  font: inherit;
+}
+
+.page-editor button {
+  justify-self: start;
+}

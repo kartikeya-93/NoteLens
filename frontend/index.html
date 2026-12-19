@@ -82,6 +82,8 @@
       <form class="library-controls" id="save-page" hidden>
         <label for="page-title">Page title</label>
         <input id="page-title" name="title" maxlength="160" required>
+        <label for="page-subject">Subject</label>
+        <input id="page-subject" name="subject" list="subject-options" maxlength="100">
         <button class="button button-primary" type="submit">Save to library</button>
         <p class="status" id="save-status" role="status"></p>
       </form>
@@ -94,12 +96,27 @@
           <form class="library-controls" id="search-library" role="search">
             <label for="library-query">Search saved pages</label>
             <input type="search" id="library-query" placeholder="Title or transcript">
+            <label for="library-subject">Filter by subject</label>
+            <input id="library-subject" list="subject-options" placeholder="All subjects">
             <button class="button button-secondary" type="submit">Search</button>
           </form>
           <p class="status" id="library-status" role="status"></p>
           <ul id="library-pages"></ul>
         </div>
       </section>
+      <datalist id="subject-options"></datalist>
+      <template id="page-editor">
+        <details class="page-editor">
+          <summary>Edit details</summary>
+          <form>
+            <label>Page title <input name="title" maxlength="160" required></label>
+            <label>Subject <input name="subject" list="subject-options" maxlength="100"></label>
+            <label>Transcript <textarea name="transcript" rows="5" maxlength="100000"></textarea></label>
+            <button class="button button-primary" type="submit">Save changes</button>
+            <p class="status" role="status"></p>
+          </form>
+        </details>
+      </template>
     </main>
   </body>
 </html>

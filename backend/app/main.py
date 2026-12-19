@@ -52,6 +52,13 @@ def check_upload_size(upload: UploadFile) -> None:
         raise HTTPException(413, "Upload an image no larger than 20 MiB.")
 
 
+def page_title(title: str) -> str:
+    title = title.strip()
+    if not title:
+        raise HTTPException(422, "Enter a title for the page.")
+    return title
+
+
 def check_png(scan: UploadFile) -> None:
     check_upload_size(scan)
     try:
@@ -124,18 +131,34 @@ def save_page(
     request: Request, page_id: UUID, scan: UploadFile,
     title: Annotated[str, Form(min_length=1, max_length=160)],
     transcript: Annotated[str, Form(max_length=100_000)] = "",
+    subject: Annotated[str, Form(max_length=100)] = "",
 ) -> Response:
-    title = title.strip()
-    if not title:
-        raise HTTPException(422, "Enter a title for the page.")
+    title = page_title(title)
     check_png(scan)
-    request.app.state.library.save(page_id, title, transcript, scan.file.read())
+    request.app.state.library.save(page_id, title, transcript, scan.file.read(), subject.strip())
+    return Response(status_code=204)
+
+
+@app.patch("/pages/{page_id}", status_code=204)
+def update_page(
+    request: Request, page_id: UUID,
+    title: Annotated[str, Form(min_length=1, max_length=160)],
+    transcript: Annotated[str, Form(max_length=100_000)] = "",
+    subject: Annotated[str, Form(max_length=100)] = "",
+) -> Response:
+    if not request.app.state.library.update(page_id, page_title(title), subject.strip(), transcript):
+        raise HTTPException(404, "Page not found.")
     return Response(status_code=204)
 
 
 @app.get("/pages")
-def list_pages(request: Request, q: str = "") -> list[dict[str, str]]:
-    return request.app.state.library.search(q.strip())
+def list_pages(request: Request, q: str = "", subject: str = "") -> list[dict[str, str]]:
+    return request.app.state.library.search(q.strip(), subject.strip())
+
+
+@app.get("/subjects")
+def list_subjects(request: Request) -> list[str]:
+    return request.app.state.library.subjects()
 
 
 @app.get("/pages/{page_id}/image")
