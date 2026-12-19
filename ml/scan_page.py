@@ -9,15 +9,8 @@ import cv2
 import numpy as np
 from PIL import Image
 
-from backend.app.pipeline.images import load_photo
+from backend.app.pipeline.images import load_photo, rotate_clockwise
 from backend.app.pipeline.scan import scan_page
-
-
-CLOCKWISE_ROTATIONS = {
-    90: Image.Transpose.ROTATE_270,
-    180: Image.Transpose.ROTATE_180,
-    270: Image.Transpose.ROTATE_90,
-}
 
 
 def main() -> int:
@@ -43,9 +36,7 @@ def main() -> int:
         rgb = load_photo(args.photo)
         corners = None if args.corners is None else np.asarray(args.corners).reshape(4, 2)
         result = scan_page(cv2.cvtColor(np.asarray(rgb), cv2.COLOR_RGB2BGR), corners=corners)
-        cleaned = Image.fromarray(result.clean)
-        if args.rotate is not None:
-            cleaned = cleaned.transpose(CLOCKWISE_ROTATIONS[args.rotate])
+        cleaned = rotate_clockwise(Image.fromarray(result.clean), args.rotate or 0)
 
         args.output.parent.mkdir(parents=True, exist_ok=True)
         with TemporaryDirectory(dir=args.output.parent) as temporary:

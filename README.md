@@ -100,6 +100,8 @@ to save it. Uploads can be up to 20 MiB and 25 megapixels.
 If the photo can be previewed by the browser, use **Adjust crop** to move its
 four page corners with a pointer or the arrow keys, then click **Apply crop**.
 Any transcript edits stay in place. Save again to update an existing library entry.
+Use **Rotate right** to turn the cleaned scan by 90 degrees while keeping its
+crop and transcript. The rotation is included in downloads and library saves.
 
 On macOS with Swift installed, click **Read text** on a cleaned scan to run
 Apple Vision locally. Review the editable text and click **Download TXT** to

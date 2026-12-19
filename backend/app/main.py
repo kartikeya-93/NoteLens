@@ -18,7 +18,7 @@ from fastapi.staticfiles import StaticFiles
 import numpy as np
 from PIL import Image
 
-from backend.app.pipeline.images import load_photo
+from backend.app.pipeline.images import load_photo, rotate_clockwise
 from backend.app.pipeline.scan import scan_page
 from backend.app.services.library import Library
 from backend.app.services.ocr import VisionOCR
@@ -83,6 +83,7 @@ def check_png(scan: UploadFile) -> None:
 def create_scan(
     photo: Annotated[UploadFile, File(description="JPEG, PNG, HEIC, or WebP")],
     corners: Annotated[str | None, Form(max_length=320, description="Four normalized corner pairs in clockwise order")] = None,
+    rotation: Annotated[int, Form(ge=0, le=270, multiple_of=90)] = 0,
 ) -> Response:
     """Clean an uploaded notebook photo and return the scan as a PNG."""
     check_upload_size(photo)
@@ -111,7 +112,7 @@ def create_scan(
         raise HTTPException(422, str(error)) from error
 
     png = BytesIO()
-    Image.fromarray(result.clean).save(png, format="PNG")
+    rotate_clockwise(Image.fromarray(result.clean), rotation).save(png, format="PNG")
     headers = {"X-Page-Detected": "true" if corners is None and result.corners is not None else "false"}
     if result.corners is not None:
         relative = np.clip(result.corners / frame, 0, 1)

@@ -37,6 +37,7 @@ let activeOcr = null;
 let pageId = null;
 let activeSearch = null;
 const adjustCrop = document.querySelector("#adjust-crop");
+const rotateScan = document.querySelector("#rotate-scan");
 const cropDialog = document.querySelector("#crop-dialog");
 const cropImage = document.querySelector("#crop-image");
 const cropPreview = document.querySelector("#crop-preview");
@@ -47,6 +48,8 @@ const cancelCrop = document.querySelector("#cancel-crop");
 const applyCrop = document.querySelector("#apply-crop");
 let scanCorners = null;
 let cropPoints = [];
+let manualCorners = null;
+let rotation = 0;
 
 function showStatus(element, message, isError = false) {
   element.textContent = message;
@@ -72,6 +75,10 @@ function clearScan() {
   scanUrl = null;
   scanImage = null;
   scanCorners = null;
+  manualCorners = null;
+  rotation = 0;
+  rotateScan.hidden = true;
+  rotateScan.disabled = false;
   adjustCrop.hidden = true;
   adjustCrop.disabled = false;
   pageId = null;
@@ -101,6 +108,16 @@ function displayScan(png, headers) {
   cleanedPlaceholder.hidden = true;
   download.href = scanUrl;
   adjustCrop.hidden = original.hidden;
+  rotateScan.hidden = false;
+}
+
+async function requestScan(photo, corners, angle, signal) {
+  const body = new FormData();
+  body.append("photo", photo);
+  body.append("rotation", angle);
+  if (corners) body.append("corners", JSON.stringify(corners));
+  const response = await upload("/scan", body, signal, "The scan failed. Try again.");
+  return { png: await response.blob(), headers: response.headers };
 }
 
 function selectPhoto(photo) {
@@ -160,17 +177,14 @@ form.addEventListener("submit", async (event) => {
   const photo = selectedPhoto;
   const controller = new AbortController();
   activeScan = controller;
-  const body = new FormData();
-  body.append("photo", photo);
   scanButton.disabled = true;
   clearScan();
   showStatus(status, "Scanning photo…");
 
   try {
-    const response = await upload("/scan", body, controller.signal, "The scan failed. Try again.");
-    const png = await response.blob();
+    const { png, headers } = await requestScan(photo, null, 0, controller.signal);
     if (activeScan !== controller) return;
-    displayScan(png, response.headers);
+    displayScan(png, headers);
     pageId = crypto.randomUUID();
     const stem = photo.name.replace(/\.[^.]+$/, "") || "notelens";
     download.download = `${stem}-clean.png`;
@@ -178,7 +192,7 @@ form.addEventListener("submit", async (event) => {
     readText.hidden = false;
     pageTitle.value = stem.slice(0, 160);
     savePage.hidden = false;
-    showStatus(status, response.headers.get("X-Page-Detected") === "true"
+    showStatus(status, headers.get("X-Page-Detected") === "true"
       ? "Page cropped and straightened."
       : "Full frame cleaned.");
   } catch (error) {
@@ -187,6 +201,30 @@ form.addEventListener("submit", async (event) => {
     if (activeScan === controller) {
       activeScan = null;
       scanButton.disabled = false;
+    }
+  }
+});
+
+rotateScan.addEventListener("click", async () => {
+  if (activeScan || activeOcr || !scanImage) return;
+  const controller = new AbortController();
+  const nextRotation = (rotation + 90) % 360;
+  activeScan = controller;
+  rotateScan.disabled = true;
+  showStatus(status, "Rotating scan…");
+  try {
+    const { png, headers } = await requestScan(selectedPhoto, manualCorners, nextRotation, controller.signal);
+    if (activeScan !== controller) return;
+    displayScan(png, headers);
+    rotation = nextRotation;
+    showStatus(status, "Scan rotated right.");
+    showStatus(saveStatus, "");
+  } catch (error) {
+    if (activeScan === controller) showStatus(status, error.message, true);
+  } finally {
+    if (activeScan === controller) {
+      activeScan = null;
+      rotateScan.disabled = false;
     }
   }
 });
@@ -246,14 +284,11 @@ applyCrop.addEventListener("click", async () => {
   cancelCrop.disabled = true;
   cropHandles.forEach((handle) => { handle.disabled = true; });
   showStatus(cropStatus, "Applying crop…");
-  const body = new FormData();
-  body.append("photo", selectedPhoto);
-  body.append("corners", JSON.stringify(cropPoints));
   try {
-    const response = await upload("/scan", body, controller.signal, "The crop could not be applied.");
-    const png = await response.blob();
+    const { png, headers } = await requestScan(selectedPhoto, cropPoints, rotation, controller.signal);
     if (activeScan !== controller) return;
-    displayScan(png, response.headers);
+    manualCorners = cropPoints;
+    displayScan(png, headers);
     showStatus(status, "Manual crop applied.");
     showStatus(saveStatus, "");
     cropDialog.close();
@@ -268,7 +303,7 @@ applyCrop.addEventListener("click", async () => {
 });
 
 readText.addEventListener("click", async () => {
-  if (!scanImage || activeOcr) return;
+  if (!scanImage || activeOcr || activeScan) return;
 
   const controller = new AbortController();
   activeOcr = controller;
@@ -396,7 +431,7 @@ async function refreshLibrary(expandedId) {
 
 savePage.addEventListener("submit", async (event) => {
   event.preventDefault();
-  if (!scanImage || !pageId) return;
+  if (!scanImage || !pageId || activeScan) return;
 
   const id = pageId;
   const button = savePage.querySelector("button");
