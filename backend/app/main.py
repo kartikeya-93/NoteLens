@@ -1,10 +1,13 @@
 """Local HTTP entry point for the NoteLens scanner."""
 
 from io import BytesIO
+from pathlib import Path
 from typing import Annotated
 
 import cv2
 from fastapi import FastAPI, File, HTTPException, Response, UploadFile
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 import numpy as np
 from PIL import Image
 
@@ -15,8 +18,15 @@ from backend.app.pipeline.scan import scan_page
 MAX_UPLOAD_BYTES = 20 * 1024 * 1024
 MAX_IMAGE_PIXELS = 25_000_000
 PHOTO_FORMATS = ("JPEG", "PNG", "HEIF", "WEBP")
+FRONTEND = Path(__file__).resolve().parents[2] / "frontend"
 
 app = FastAPI(title="NoteLens")
+app.mount("/assets", StaticFiles(directory=FRONTEND / "assets"), name="assets")
+
+
+@app.get("/", include_in_schema=False)
+def scan_workspace() -> FileResponse:
+    return FileResponse(FRONTEND / "index.html")
 
 
 @app.post(

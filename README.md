@@ -93,12 +93,14 @@ From the project root, start the local API:
 .venv/bin/python -m uvicorn backend.app.main:app --host 127.0.0.1
 ```
 
-Open [the local API page](http://127.0.0.1:8000/docs). Expand **POST /scan**,
-click **Try it out**, choose a photo, and click **Execute**. The endpoint
-returns a cleaned PNG and an `X-Page-Detected` header. When the header is
-`false`, the scan keeps the original framing. Uploads can be up to 20 MiB and
-25 megapixels. The API returns each scan directly without adding it to the
-dataset.
+Open [NoteLens](http://127.0.0.1:8000/), choose or drop a photo, and click
+**Scan photo**. Compare the original with the result, then use **Download PNG**
+to save it. Uploads can be up to 20 MiB and 25 megapixels.
+
+The workspace uses `POST /scan`, available in the [API reference](http://127.0.0.1:8000/docs).
+The endpoint returns a PNG and an `X-Page-Detected` header. When the header is
+`false`, the scan keeps the original framing. The API returns each scan
+directly without adding it to the dataset.
 
 ## Compare OCR before and after cleanup
 

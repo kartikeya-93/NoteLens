@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f7f6f2">
+    <title>NoteLens</title>
+    <link rel="stylesheet" href="/assets/scan.css">
+    <script src="/assets/scan.js" defer></script>
+  </head>
+  <body>
+    <header class="site-header">
+      <div class="shell">
+        <a class="brand" href="/">
+          <span class="brand-mark" aria-hidden="true"></span>
+          NoteLens
+        </a>
+      </div>
+    </header>
+
+    <main class="shell workspace">
+      <h1>Scan a notebook page</h1>
+      <form id="scan-form">
+        <input id="photo" name="photo" type="file"
+          accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif" hidden>
+        <div class="drop-zone" id="drop-zone">
+          <button class="button button-secondary" id="choose-photo" type="button">
+            Choose photo
+          </button>
+          <div class="file-info">
+            <span id="filename">JPEG, PNG, HEIC or WebP</span>
+            <span class="file-hint">Or drop a photo here</span>
+          </div>
+        </div>
+        <button class="button button-primary" id="scan-photo" type="submit" disabled>
+          Scan photo
+        </button>
+      </form>
+
+      <p id="status" role="status"></p>
+
+      <div class="comparison">
+        <section class="preview-card" aria-labelledby="original-title">
+          <header class="preview-header">
+            <h2 id="original-title">Original</h2>
+          </header>
+          <div class="preview">
+            <img id="original" alt="Original notebook photo" hidden>
+            <p id="original-placeholder">No photo selected</p>
+          </div>
+        </section>
+
+        <section class="preview-card" aria-labelledby="cleaned-title">
+          <header class="preview-header">
+            <h2 id="cleaned-title">Cleaned scan</h2>
+            <a class="download" id="download" download hidden>Download PNG</a>
+          </header>
+          <div class="preview">
+            <img id="cleaned" alt="Cleaned notebook scan" hidden>
+            <p id="cleaned-placeholder">No scan yet</p>
+          </div>
+        </section>
+      </div>
+    </main>
+  </body>
+</html>

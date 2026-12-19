@@ -1,0 +1,246 @@
+:root {
+  color-scheme: light;
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  color: #222a25;
+  background: #f7f6f2;
+  --accent: #166453;
+  --accent-dark: #104d40;
+  --border: #dfdfd7;
+  --muted: #5e6862;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+body {
+  margin: 0;
+}
+
+button,
+input {
+  font: inherit;
+}
+
+:focus-visible {
+  outline: 3px solid #227e69;
+  outline-offset: 3px;
+}
+
+.shell {
+  width: min(100% - 2rem, 70rem);
+  margin-inline: auto;
+}
+
+.site-header {
+  padding: 0.95rem 0;
+  border-bottom: 1px solid var(--border);
+  background: #fff;
+}
+
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.65rem;
+  color: inherit;
+  font-size: 1.05rem;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.brand-mark {
+  width: 1.85rem;
+  height: 1.85rem;
+  border-radius: 0.5rem;
+  background: var(--accent);
+  display: grid;
+  place-items: center;
+}
+
+.brand-mark::before {
+  content: "";
+  width: 0.62rem;
+  height: 0.8rem;
+  border: 1.5px solid white;
+  border-radius: 0.14rem;
+  background: repeating-linear-gradient(to bottom, transparent 0 2px, #ffffffb3 2px 3px, transparent 3px 5px)
+    center / 0.32rem 0.5rem no-repeat;
+}
+
+.workspace {
+  padding-block: clamp(1.9rem, 5vw, 3.8rem);
+}
+
+h1 {
+  margin: 0 0 1.35rem;
+  font-size: clamp(1.8rem, 4vw, 3rem);
+  letter-spacing: -0.045em;
+  line-height: 1.12;
+}
+
+#scan-form {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.65rem;
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: 0.9rem;
+}
+
+.drop-zone {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  padding: 0.6rem;
+  border: 1px dashed #bac4bc;
+  border-radius: 0.6rem;
+}
+
+.drop-zone.dragging {
+  background: #eaf5ef;
+  border-color: var(--accent);
+}
+
+.button {
+  min-height: 2.75rem;
+  padding: 0.6rem 0.95rem;
+  border: 1px solid transparent;
+  border-radius: 0.5rem;
+  font-size: 0.92rem;
+  font-weight: 650;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.button-secondary {
+  background: #eef5ef;
+  color: var(--accent-dark);
+}
+
+.button-secondary:hover {
+  background: #e1eee5;
+}
+
+.button-primary {
+  background: var(--accent);
+  color: #fff;
+}
+
+.button-primary:hover:enabled {
+  background: var(--accent-dark);
+}
+
+.button:disabled {
+  background: #e7eae5;
+  color: #58675f;
+  cursor: default;
+}
+
+.file-info {
+  min-width: 0;
+  display: grid;
+  gap: 0.12rem;
+  font-size: 0.88rem;
+}
+
+#filename {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.file-hint,
+.preview > p {
+  color: var(--muted);
+}
+
+#status {
+  margin: 0.75rem 0 0;
+  font-size: 0.9rem;
+  color: var(--accent-dark);
+}
+
+#status:empty {
+  margin: 0;
+}
+
+#status[data-error] {
+  color: #9c2929;
+}
+
+.comparison {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+  margin-top: 1.15rem;
+}
+
+.preview-card {
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: 0.9rem;
+  overflow: hidden;
+}
+
+.preview-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 3.2rem;
+  padding: 0.65rem 0.95rem;
+  gap: 0.6rem;
+  border-bottom: 1px solid var(--border);
+}
+
+h2 {
+  margin: 0;
+  font-size: 0.95rem;
+}
+
+.download {
+  color: var(--accent-dark);
+  font-size: 0.87rem;
+  font-weight: 650;
+  text-underline-offset: 0.22em;
+}
+
+.preview {
+  display: grid;
+  place-items: center;
+  height: clamp(17rem, 52vh, 34rem);
+  padding: 0.75rem;
+  background: #efeee9;
+}
+
+.preview > img {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  object-fit: contain;
+}
+
+.preview > p {
+  margin: 0;
+  padding: 0.5rem;
+  text-align: center;
+  font-size: 0.9rem;
+}
+
+@media (max-width: 640px) {
+  #scan-form {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .comparison {
+    grid-template-columns: 1fr;
+  }
+}
