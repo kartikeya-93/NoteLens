@@ -7,9 +7,9 @@ from tempfile import TemporaryDirectory
 
 import cv2
 import numpy as np
-from PIL import Image, ImageOps
-from pillow_heif import register_heif_opener
+from PIL import Image
 
+from backend.app.pipeline.images import load_photo
 from backend.app.pipeline.scan import scan_page
 
 
@@ -18,17 +18,6 @@ CLOCKWISE_ROTATIONS = {
     180: Image.Transpose.ROTATE_180,
     270: Image.Transpose.ROTATE_90,
 }
-
-
-def load_photo(path: Path) -> Image.Image:
-    """Decode a photo as oriented RGB pixels over a white background."""
-    register_heif_opener()
-    with Image.open(path) as source:
-        photo = ImageOps.exif_transpose(source)
-        if "A" in photo.getbands() or "transparency" in photo.info:
-            white = Image.new("RGBA", photo.size, "white")
-            photo = Image.alpha_composite(white, photo.convert("RGBA"))
-        return photo.convert("RGB")
 
 
 def main() -> int:

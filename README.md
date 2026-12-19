@@ -83,6 +83,22 @@ Replace the example coordinates with those of your page. If you combine
 Use these outputs to inspect the baseline on real notes before tuning it.
 Page detection accuracy and OCR error rates require labeled photos.
 
+## Try a browser upload
+
+From the project root, start the local API:
+
+```bash
+.venv/bin/python -m pip install -r backend/requirements.txt
+.venv/bin/python -m uvicorn backend.app.main:app --host 127.0.0.1
+```
+
+Open [the local API page](http://127.0.0.1:8000/docs). Expand **POST /scan**,
+click **Try it out**, choose a photo, and click **Execute**. The endpoint
+returns a cleaned PNG and an `X-Page-Detected` header. When the header is
+`false`, the scan keeps the original framing. Uploads can be up to 20 MiB and
+25 megapixels. The API returns each scan directly without adding it to the
+dataset.
+
 ## Compare OCR before and after cleanup
 
 On macOS with Swift installed, add matching transcripts to

@@ -13,9 +13,9 @@ import cv2
 import numpy as np
 from PIL import Image
 
+from backend.app.pipeline.images import load_photo
 from backend.app.pipeline.scan import scan_page
 from ml.create_dataset_manifest import MANIFEST_PATH, ROOT
-from ml.scan_page import load_photo
 
 
 def normalize(text: str) -> str:
