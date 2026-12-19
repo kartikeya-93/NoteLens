@@ -1,0 +1,12 @@
+data/raw/*
+data/ground_truth/*
+data/dataset.csv
+!data/raw/.gitkeep
+!data/ground_truth/.gitkeep
+.DS_Store
+node_modules/
+.venv/
+__pycache__/
+*.pyc
+.env
+results/

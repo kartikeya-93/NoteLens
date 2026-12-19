@@ -1,0 +1,87 @@
+# NoteLens
+
+NoteLens turns phone photos of handwritten study notes into clean scans and a searchable study library.
+
+The dataset tools and a local OpenCV scan baseline are ready. The baseline finds
+page edges, corrects perspective, reduces shadows, and enhances ink.
+
+## Stage 1 assumptions
+
+- English text for the first version
+- PWA web app
+- OCR provider remains undecided
+- Equations are out of scope
+
+## Dataset layout
+
+- `data/raw/` contains source page photos.
+- `data/ground_truth/` contains hand-typed transcripts. Filenames match the photo stem, for example `page-001.jpg` and `page-001.txt`.
+- `data/dataset.csv` records metadata and assigns each page to `train`, `holdout`, or `uncoded`.
+
+Recommended minimum:
+
+- 100 photographs across bright, dim, angled, curved, and binding-condition variations
+- 30 to 50 typed transcripts
+- A holdout set that is not used while tuning the pipeline
+
+## Create or update the manifest
+
+```bash
+python3 ml/create_dataset_manifest.py
+```
+
+This creates a local `data/dataset.csv` for every image in `data/raw/`. The
+manifest, photos, transcripts, and generated scans stay outside Git.
+
+Update `subject`, `condition`, and `split` for each row. Use `holdout` for pages that must remain unseen during tuning.
+
+## Validate the dataset
+
+```bash
+python3 ml/validate_dataset.py
+```
+
+The validator reports:
+
+- photo count
+- transcript count
+- missing transcripts
+- holdout coverage
+- whether the recommended minimums are reached
+
+## Scan a photo locally
+
+From the project root, activate the existing `.venv` or create one with
+`python3 -m venv .venv`. Then run:
+
+```bash
+source .venv/bin/activate
+python -m pip install -r ml/requirements.txt
+python -m ml.scan_page data/raw/page-001.jpg results/page-001-clean.png
+```
+
+Replace `page-001.jpg` with a photo of your own. The scanner accepts JPEG, PNG,
+HEIC, and WebP. It supports EXIF orientation for JPEG and container rotation
+for HEIC. The command saves a grayscale PNG and prints the inferred corners
+in the coordinates of the decoded, orientation-corrected photo. If it reports
+`"page_detected": false`, the output keeps the original framing and still
+applies cleanup.
+
+Use these outputs to inspect the baseline on real notes before tuning it.
+Page detection accuracy and OCR error rates require labeled photos.
+
+## Compare OCR before and after cleanup
+
+On macOS with Swift installed, add matching transcripts to
+`data/ground_truth/`. From the project root, run:
+
+```bash
+.venv/bin/python ml/create_dataset_manifest.py
+.venv/bin/python -m ml.evaluate_ocr
+```
+
+The comparison runs Apple Vision locally on each labeled original and a fresh
+scan. The report includes both readings and their character error rates. The
+score divides the total character edits by the total number of reference
+characters after collapsing whitespace. Case and punctuation count.
+Pass `--split holdout` to score only the pages assigned to that split.
