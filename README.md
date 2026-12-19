@@ -63,9 +63,10 @@ python -m ml.scan_page data/raw/page-001.jpg results/page-001-clean.png
 Replace `page-001.jpg` with a photo of your own. The scanner accepts JPEG, PNG,
 HEIC, and WebP. It supports EXIF orientation for JPEG and container rotation
 for HEIC. The command saves a grayscale PNG and prints the inferred corners
-in the coordinates of the decoded, orientation-corrected photo. If automatic
-detection finds no corners, the output keeps the original framing and still
-applies cleanup.
+in the coordinates of the decoded, orientation-corrected photo. Automatic
+cropping looks for page edges first, then tries to identify the paper by
+brightness if the outline is broken. When neither finds a reliable page
+boundary, NoteLens keeps the original framing and still applies cleanup.
 
 Use `--rotate 90`, `--rotate 180`, or `--rotate 270` to turn a finished scan
 clockwise. To straighten a page manually, supply its four corners as pixel

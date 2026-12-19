@@ -84,15 +84,74 @@ def detect_page(gray: NDArray[np.uint8]) -> NDArray[np.float32] | None:
         if np.min(np.linalg.norm(sides, axis=1)) < min(preview.shape) * 0.12:
             continue
 
-        if area < 0:
-            points = points[::-1]
-        # Keep the contour winding and start from the corner nearest the top left.
-        best = np.roll(points, -int(np.argmin(points.sum(axis=1))), axis=0)
+        best = order_corners(points)
         best_area = abs(area)
 
     if best is None:
-        return None
+        best = detect_paper_region(preview)
+        if best is None:
+            return None
     return best * (np.array([width, height], dtype=np.float32) / frame_size)
+
+
+def order_corners(points: NDArray[np.float32]) -> NDArray[np.float32]:
+    """Use clockwise winding and start at the corner nearest the top left."""
+    if cv2.contourArea(points, oriented=True) < 0:
+        points = points[::-1]
+    return np.roll(points, -int(np.argmin(points.sum(axis=1))), axis=0)
+
+
+def detect_paper_region(preview: NDArray[np.uint8]) -> NDArray[np.float32] | None:
+    """Find a connected light paper region when its outline has broken edges."""
+    height, width = preview.shape
+    short_edge = min(preview.shape)
+    frame_size = np.array([width, height], dtype=np.float32)
+    blurred = cv2.GaussianBlur(preview, (9, 9), 0)
+    threshold, _ = cv2.threshold(blurred, 0, 255, cv2.THRESH_BINARY | cv2.THRESH_OTSU)
+    # Raise the cutoff to avoid joining the paper to a mid-tone surface.
+    bright_tone = np.percentile(blurred, 90)
+    margin = np.clip((bright_tone - threshold) / 2, 0, 18)
+    _, paper = cv2.threshold(blurred, threshold + margin, 255, cv2.THRESH_BINARY)
+    for operation, fraction in ((cv2.MORPH_CLOSE, 0.015), (cv2.MORPH_OPEN, 0.009)):
+        size = max(3, round(short_edge * fraction) | 1)
+        kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (size, size))
+        paper = cv2.morphologyEx(paper, operation, kernel)
+    contours, _ = cv2.findContours(paper, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+
+    for contour in sorted(contours, key=cv2.contourArea, reverse=True):
+        area = cv2.contourArea(contour)
+        if area < 0.20 * preview.size:
+            break
+
+        # A long run against an image edge suggests the page extends out of frame.
+        x, y = contour.reshape(-1, 2).T
+        border_runs = (
+            np.count_nonzero(x == 0) / height,
+            np.count_nonzero(x == width - 1) / height,
+            np.count_nonzero(y == 0) / width,
+            np.count_nonzero(y == height - 1) / width,
+        )
+        if max(border_runs) > 0.20:
+            continue
+
+        polygon = cv2.approxPolyDP(contour, 0.02 * cv2.arcLength(contour, True), True)
+        if len(polygon) != 4 or not cv2.isContourConvex(polygon):
+            continue
+        if not 0.88 <= area / cv2.contourArea(polygon) <= 1.12:
+            continue
+
+        points = order_corners(polygon.reshape(4, 2).astype(np.float32))
+        near_border = np.any((points < 2) | (points >= frame_size - 2), axis=1)
+        sides = np.roll(points, -1, axis=0) - points
+        if np.count_nonzero(near_border) > 1:
+            continue
+        if np.min(np.linalg.norm(sides, axis=1)) < 0.12 * short_edge:
+            continue
+
+        # Leave room for handwriting beside the rounded corners of the paper.
+        center = points.mean(axis=0)
+        return np.clip(center + 1.02 * (points - center), 0, frame_size - 1)
+    return None
 
 
 def straighten(gray: NDArray[np.uint8], corners: NDArray[np.float32]) -> NDArray[np.uint8]:
