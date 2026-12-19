@@ -8,6 +8,23 @@ from backend.app.services.library import Library
 
 
 class LibraryTests(unittest.TestCase):
+    def test_backup_retains_a_removed_page_and_its_images(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            active = Library(root / "active.sqlite3")
+            page_id = uuid4()
+            active.save(page_id, "Saved page", "Edited notes", b"scan", "Math", (b"source", "PNG"))
+            snapshot = root / "backup.sqlite3"
+
+            active.backup(snapshot)
+            self.assertTrue(active.remove(page_id))
+
+            restored = Library(snapshot)
+            self.assertIsNone(active.image(page_id))
+            self.assertEqual(restored.image(page_id), b"scan")
+            self.assertEqual(restored.original(page_id), (b"source", "PNG"))
+            self.assertEqual(restored.search("Edited notes", "Math")[0]["title"], "Saved page")
+
     def test_older_library_gains_original_uploads_without_losing_scans(self):
         with TemporaryDirectory() as directory:
             path = Path(directory) / "library.sqlite3"

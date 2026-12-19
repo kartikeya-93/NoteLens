@@ -129,6 +129,12 @@ Use **Download PDF** on a saved page, or **Export shown pages as PDF** for
 the current search and subject filter. The PDF follows the library's display
 order and fits each scan to an A4 page with portrait or landscape orientation.
 
+**Download library backup** saves a snapshot of all library entries, including
+their images and transcripts. To open a backup as a separate library, point
+`NOTELENS_LIBRARY_PATH` at a copy of the downloaded SQLite file when starting
+the server. Use **Remove saved page** inside an entry to remove it from the
+current library.
+
 ### Search by meaning
 
 For local semantic search, install the optional runtime and download the public

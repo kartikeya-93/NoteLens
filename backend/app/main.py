@@ -7,7 +7,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
-from tempfile import TemporaryDirectory
+from tempfile import TemporaryDirectory, mkstemp
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -17,6 +17,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 import numpy as np
 from PIL import Image
+from starlette.background import BackgroundTask
 
 from backend.app.pipeline.images import load_photo, rotate_clockwise
 from backend.app.pipeline.scan import scan_page
@@ -221,6 +222,29 @@ def list_pages(
 @app.get("/subjects")
 def list_subjects(request: Request) -> list[str]:
     return request.app.state.library.subjects()
+
+
+@app.get("/library.sqlite3")
+def library_backup(request: Request) -> FileResponse:
+    descriptor, filename = mkstemp(prefix="notelens-backup-", suffix=".sqlite3")
+    os.close(descriptor)
+    path = Path(filename)
+    try:
+        request.app.state.library.backup(path)
+    except Exception:
+        path.unlink(missing_ok=True)
+        raise
+    return FileResponse(
+        path, filename="notelens-library.sqlite3", media_type="application/vnd.sqlite3",
+        headers={"Cache-Control": "no-store"}, background=BackgroundTask(path.unlink, missing_ok=True),
+    )
+
+
+@app.delete("/pages/{page_id}", status_code=204)
+def remove_page(request: Request, page_id: UUID) -> Response:
+    if not request.app.state.library.remove(page_id):
+        raise HTTPException(404, "Page not found.")
+    return Response(status_code=204)
 
 
 @app.get("/pages/{page_id}/image")

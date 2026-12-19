@@ -375,6 +375,28 @@ function editPage(page) {
   return editor;
 }
 
+function removePageButton(page) {
+  const button = document.createElement("button");
+  button.className = "read-text";
+  button.type = "button";
+  button.textContent = "Remove saved page";
+  button.addEventListener("click", async () => {
+    if (!window.confirm(`Remove “${page.title}” from the library, including its images and transcript?`)) return;
+    button.disabled = true;
+    try {
+      const response = await fetch(`/pages/${page.id}`, { method: "DELETE" });
+      if (!response.ok) throw new Error("The saved page could not be removed.");
+      if (pageId === page.id) showStatus(saveStatus, "Removed from library.");
+      await refreshLibrary();
+    } catch (error) {
+      showStatus(libraryStatus, error.message, true);
+    } finally {
+      button.disabled = false;
+    }
+  });
+  return button;
+}
+
 async function refreshLibrary(expandedId) {
   activeSearch?.abort();
   const controller = new AbortController();
@@ -430,6 +452,7 @@ async function refreshLibrary(expandedId) {
         originalPhoto.textContent = "Download original";
         exports.append(originalPhoto);
       }
+      exports.append(removePageButton(page));
       details.append(title, text, exports, editPage(page));
       item.append(details);
       libraryPages.append(item);

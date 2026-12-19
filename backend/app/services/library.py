@@ -105,3 +105,13 @@ class Library:
                 (str(page_id),),
             ).fetchone()
             return None if row is None else (row[0], row[1])
+
+    def backup(self, destination: Path) -> None:
+        with closing(sqlite3.connect(self.path)) as source:
+            with closing(sqlite3.connect(destination)) as copy:
+                source.backup(copy)
+
+    def remove(self, page_id: UUID) -> bool:
+        with closing(sqlite3.connect(self.path)) as connection, connection:
+            result = connection.execute("DELETE FROM pages WHERE id = ?", (str(page_id),))
+            return result.rowcount == 1
