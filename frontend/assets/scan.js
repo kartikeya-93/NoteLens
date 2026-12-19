@@ -10,15 +10,31 @@ const originalPlaceholder = document.querySelector("#original-placeholder");
 const cleaned = document.querySelector("#cleaned");
 const cleanedPlaceholder = document.querySelector("#cleaned-placeholder");
 const download = document.querySelector("#download");
+const readText = document.querySelector("#read-text");
+const transcript = document.querySelector("#transcript");
+const ocrStatus = document.querySelector("#ocr-status");
+const transcriptInput = document.querySelector("#transcript-input");
+const downloadText = document.querySelector("#download-text");
 
 let selectedPhoto = null;
 let originalUrl = null;
 let scanUrl = null;
+let scanImage = null;
 let activeScan = null;
+let activeOcr = null;
 
-function showStatus(message, isError = false) {
-  status.textContent = message;
-  status.toggleAttribute("data-error", isError);
+function showStatus(element, message, isError = false) {
+  element.textContent = message;
+  element.toggleAttribute("data-error", isError);
+}
+
+async function upload(path, body, signal, fallbackMessage) {
+  const response = await fetch(path, { method: "POST", body, signal });
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({}));
+    throw new Error(typeof error.detail === "string" ? error.detail : fallbackMessage);
+  }
+  return response;
 }
 
 function clearScan() {
@@ -29,6 +45,17 @@ function clearScan() {
   download.removeAttribute("href");
   if (scanUrl) URL.revokeObjectURL(scanUrl);
   scanUrl = null;
+  scanImage = null;
+
+  activeOcr?.abort();
+  activeOcr = null;
+  readText.disabled = false;
+  readText.hidden = true;
+  transcript.hidden = true;
+  transcriptInput.hidden = true;
+  transcriptInput.value = "";
+  downloadText.hidden = true;
+  showStatus(ocrStatus, "");
 }
 
 function selectPhoto(photo) {
@@ -37,7 +64,7 @@ function selectPhoto(photo) {
   activeScan?.abort();
   activeScan = null;
   clearScan();
-  showStatus("");
+  showStatus(status, "");
 
   selectedPhoto = photo;
   filename.textContent = photo.name;
@@ -90,18 +117,13 @@ form.addEventListener("submit", async (event) => {
   body.append("photo", photo);
   scanButton.disabled = true;
   clearScan();
-  showStatus("Scanning photo…");
+  showStatus(status, "Scanning photo…");
 
   try {
-    const response = await fetch("/scan", { method: "POST", body, signal: controller.signal });
-    if (!response.ok) {
-      const error = await response.json().catch(() => ({}));
-      const message = typeof error.detail === "string" ? error.detail : "The scan failed. Try again.";
-      throw new Error(message);
-    }
-
+    const response = await upload("/scan", body, controller.signal, "The scan failed. Try again.");
     const png = await response.blob();
     if (activeScan !== controller) return;
+    scanImage = png;
     scanUrl = URL.createObjectURL(png);
     cleaned.src = scanUrl;
     cleaned.hidden = false;
@@ -110,15 +132,62 @@ form.addEventListener("submit", async (event) => {
     const stem = photo.name.replace(/\.[^.]+$/, "") || "notelens";
     download.download = `${stem}-clean.png`;
     download.hidden = false;
-    showStatus(response.headers.get("X-Page-Detected") === "true"
+    readText.hidden = false;
+    showStatus(status, response.headers.get("X-Page-Detected") === "true"
       ? "Page cropped and straightened."
       : "Full frame cleaned.");
   } catch (error) {
-    if (activeScan === controller) showStatus(error.message, true);
+    if (activeScan === controller) showStatus(status, error.message, true);
   } finally {
     if (activeScan === controller) {
       activeScan = null;
       scanButton.disabled = false;
     }
   }
+});
+
+readText.addEventListener("click", async () => {
+  if (!scanImage || activeOcr) return;
+
+  const controller = new AbortController();
+  activeOcr = controller;
+  readText.disabled = true;
+  transcript.hidden = false;
+  showStatus(ocrStatus, "Reading text… The first run may take a minute.");
+  transcript.scrollIntoView({ block: "nearest" });
+  const body = new FormData();
+  body.append("scan", scanImage, "scan.png");
+
+  try {
+    const response = await upload("/ocr", body, controller.signal, "Text recognition failed. Try again.");
+    const { text } = await response.json();
+    if (activeOcr !== controller) return;
+    transcriptInput.value = text;
+    transcriptInput.hidden = false;
+    downloadText.hidden = false;
+    downloadText.disabled = !text.trim();
+    readText.hidden = true;
+    showStatus(ocrStatus, text ? "Review and edit the text below." : "You can type a transcript below.");
+  } catch (error) {
+    if (activeOcr === controller) showStatus(ocrStatus, error.message, true);
+  } finally {
+    if (activeOcr === controller) {
+      activeOcr = null;
+      readText.disabled = false;
+    }
+  }
+});
+
+transcriptInput.addEventListener("input", () => {
+  downloadText.disabled = !transcriptInput.value.trim();
+});
+
+downloadText.addEventListener("click", () => {
+  const url = URL.createObjectURL(new Blob([transcriptInput.value], { type: "text/plain;charset=utf-8" }));
+  const link = document.createElement("a");
+  link.href = url;
+  const stem = selectedPhoto.name.replace(/\.[^.]+$/, "") || "notelens";
+  link.download = `${stem}-transcript.txt`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 });

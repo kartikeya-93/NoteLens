@@ -37,7 +37,7 @@
         </button>
       </form>
 
-      <p id="status" role="status"></p>
+      <p class="status" id="status" role="status"></p>
 
       <div class="comparison">
         <section class="preview-card" aria-labelledby="original-title">
@@ -53,7 +53,10 @@
         <section class="preview-card" aria-labelledby="cleaned-title">
           <header class="preview-header">
             <h2 id="cleaned-title">Cleaned scan</h2>
-            <a class="download" id="download" download hidden>Download PNG</a>
+            <div class="scan-actions">
+              <button class="read-text" id="read-text" type="button" hidden>Read text</button>
+              <a class="download" id="download" download hidden>Download PNG</a>
+            </div>
           </header>
           <div class="preview">
             <img id="cleaned" alt="Cleaned notebook scan" hidden>
@@ -61,6 +64,20 @@
           </div>
         </section>
       </div>
+
+      <section class="preview-card transcript" id="transcript" aria-labelledby="transcript-title" hidden>
+        <header class="preview-header">
+          <h2 id="transcript-title">Page text</h2>
+          <button class="button button-secondary" id="download-text" type="button" hidden>
+            Download TXT
+          </button>
+        </header>
+        <div class="transcript-body">
+          <p class="status" id="ocr-status" role="status"></p>
+          <textarea id="transcript-input" aria-labelledby="transcript-title"
+            rows="8" spellcheck="false" hidden></textarea>
+        </div>
+      </section>
     </main>
   </body>
 </html>

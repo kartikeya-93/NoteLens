@@ -15,6 +15,7 @@ from PIL import Image
 
 from backend.app.pipeline.images import load_photo
 from backend.app.pipeline.scan import scan_page
+from backend.app.services.ocr import VisionOCR
 from ml.create_dataset_manifest import MANIFEST_PATH, ROOT
 
 
@@ -36,23 +37,6 @@ def character_edits(reference: str, recognized: str) -> int:
     return previous[-1]
 
 
-def reading_order(fragments: list[dict]) -> str:
-    lines = []
-    for fragment in sorted(fragments, key=lambda item: -item["y"]):
-        if lines:
-            anchor = lines[-1][0]
-            tolerance = 0.75 * max(anchor["height"], fragment["height"])
-            if abs(fragment["y"] - anchor["y"]) <= tolerance:
-                lines[-1].append(fragment)
-                continue
-        lines.append([fragment])
-
-    return "\n".join(
-        " ".join(item["text"] for item in sorted(line, key=lambda item: item["x"]))
-        for line in lines
-    )
-
-
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--split", choices=("train", "holdout", "uncoded"))
@@ -72,11 +56,7 @@ def main() -> int:
         pages = []
         with TemporaryDirectory(prefix="notelens-ocr-") as directory:
             work = Path(directory)
-            vision = work / "vision_ocr"
-            subprocess.run([
-                "swiftc", str(Path(__file__).with_name("vision_ocr.swift")),
-                "-o", str(vision),
-            ], capture_output=True, text=True, check=True)
+            vision = VisionOCR(work)
 
             cleaned_path = work / "cleaned.png"
             for sample in samples:
@@ -89,11 +69,7 @@ def main() -> int:
                 photo = load_photo(original_path)
                 scan = scan_page(cv2.cvtColor(np.asarray(photo), cv2.COLOR_RGB2BGR))
                 Image.fromarray(scan.clean).save(cleaned_path)
-                ocr = subprocess.run(
-                    [vision, original_path, cleaned_path],
-                    capture_output=True, text=True, check=True,
-                )
-                original, cleaned = (reading_order(page) for page in json.loads(ocr.stdout))
+                original, cleaned = vision.recognize(original_path, cleaned_path)
                 pages.append({
                     "sample_id": sample["sample_id"],
                     "reference_characters": len(reference),
@@ -105,7 +81,10 @@ def main() -> int:
                 })
     except subprocess.CalledProcessError as error:
         parser.exit(1, f"{parser.prog}: {error.stderr.strip() or error}\n")
-    except (OSError, ValueError, KeyError, Image.DecompressionBombError, cv2.error) as error:
+    except (
+        OSError, ValueError, KeyError, Image.DecompressionBombError,
+        subprocess.TimeoutExpired, cv2.error,
+    ) as error:
         parser.exit(1, f"{parser.prog}: {error}\n")
 
     total = sum(page["reference_characters"] for page in pages)

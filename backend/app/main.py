@@ -1,11 +1,15 @@
 """Local HTTP entry point for the NoteLens scanner."""
 
+from contextlib import asynccontextmanager
 from io import BytesIO
 from pathlib import Path
+import shutil
+import subprocess
+from tempfile import TemporaryDirectory
 from typing import Annotated
 
 import cv2
-from fastapi import FastAPI, File, HTTPException, Response, UploadFile
+from fastapi import FastAPI, File, HTTPException, Request, Response, UploadFile
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 import numpy as np
@@ -13,6 +17,7 @@ from PIL import Image
 
 from backend.app.pipeline.images import load_photo
 from backend.app.pipeline.scan import scan_page
+from backend.app.services.ocr import VisionOCR
 
 
 MAX_UPLOAD_BYTES = 20 * 1024 * 1024
@@ -20,13 +25,25 @@ MAX_IMAGE_PIXELS = 25_000_000
 PHOTO_FORMATS = ("JPEG", "PNG", "HEIF", "WEBP")
 FRONTEND = Path(__file__).resolve().parents[2] / "frontend"
 
-app = FastAPI(title="NoteLens")
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    with TemporaryDirectory(prefix="notelens-vision-") as directory:
+        app.state.vision = VisionOCR(Path(directory))
+        yield
+
+
+app = FastAPI(title="NoteLens", lifespan=lifespan)
 app.mount("/assets", StaticFiles(directory=FRONTEND / "assets"), name="assets")
 
 
 @app.get("/", include_in_schema=False)
 def scan_workspace() -> FileResponse:
     return FileResponse(FRONTEND / "index.html")
+
+
+def check_upload_size(upload: UploadFile) -> None:
+    if upload.size is not None and upload.size > MAX_UPLOAD_BYTES:
+        raise HTTPException(413, "Upload an image no larger than 20 MiB.")
 
 
 @app.post(
@@ -36,8 +53,7 @@ def scan_workspace() -> FileResponse:
 )
 def create_scan(photo: Annotated[UploadFile, File(description="JPEG, PNG, HEIC, or WebP")]) -> Response:
     """Clean an uploaded notebook photo and return the scan as a PNG."""
-    if photo.size is not None and photo.size > MAX_UPLOAD_BYTES:
-        raise HTTPException(413, "Upload a photo no larger than 20 MiB.")
+    check_upload_size(photo)
 
     try:
         rgb = load_photo(photo.file, formats=PHOTO_FORMATS, max_pixels=MAX_IMAGE_PIXELS)
@@ -58,3 +74,37 @@ def create_scan(photo: Annotated[UploadFile, File(description="JPEG, PNG, HEIC, 
         media_type="image/png",
         headers={"X-Page-Detected": "true" if result.corners is not None else "false"},
     )
+
+
+@app.post("/ocr")
+def read_scan(
+    request: Request, scan: Annotated[UploadFile, File(description="Cleaned PNG from the scanner")],
+) -> dict[str, str]:
+    """Recognize text in a cleaned scan using Apple Vision."""
+    check_upload_size(scan)
+    try:
+        with Image.open(scan.file, formats=("PNG",)) as image:
+            if image.width * image.height > MAX_IMAGE_PIXELS:
+                raise HTTPException(413, "Upload a scan no larger than 25 megapixels.")
+            image.verify()
+    except Image.DecompressionBombError as error:
+        raise HTTPException(413, "Upload a scan no larger than 25 megapixels.") from error
+    except (OSError, ValueError, SyntaxError) as error:
+        raise HTTPException(400, "Upload a readable PNG scan.") from error
+
+    try:
+        scan.file.seek(0)
+        with TemporaryDirectory(prefix="notelens-read-") as directory:
+            path = Path(directory) / "scan.png"
+            with path.open("wb") as file:
+                shutil.copyfileobj(scan.file, file)
+            text, = request.app.state.vision.recognize(path)
+    except FileNotFoundError as error:
+        raise HTTPException(503, "Install the macOS Command Line Tools to use OCR.") from error
+    except RuntimeError as error:
+        raise HTTPException(503, str(error)) from error
+    except subprocess.TimeoutExpired as error:
+        raise HTTPException(504, "Text recognition took too long. Try again.") from error
+    except subprocess.CalledProcessError as error:
+        raise HTTPException(503, "Apple Vision could not read this scan. Try again.") from error
+    return {"text": text}

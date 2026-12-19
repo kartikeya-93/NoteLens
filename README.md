@@ -97,6 +97,10 @@ Open [NoteLens](http://127.0.0.1:8000/), choose or drop a photo, and click
 **Scan photo**. Compare the original with the result, then use **Download PNG**
 to save it. Uploads can be up to 20 MiB and 25 megapixels.
 
+On macOS with Swift installed, click **Read text** on a cleaned scan to run
+Apple Vision locally. Review the editable text and click **Download TXT** to
+keep your corrections after leaving the page or starting another scan.
+
 The workspace uses `POST /scan`, available in the [API reference](http://127.0.0.1:8000/docs).
 The endpoint returns a PNG and an `X-Page-Detected` header. When the header is
 `false`, the scan keeps the original framing. The API returns each scan
