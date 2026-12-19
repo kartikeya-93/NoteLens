@@ -4,7 +4,7 @@ from dataclasses import dataclass
 
 import cv2
 import numpy as np
-from numpy.typing import NDArray
+from numpy.typing import ArrayLike, NDArray
 
 
 @dataclass(frozen=True)
@@ -13,17 +13,36 @@ class ScanResult:
     corners: NDArray[np.float32] | None
 
 
-def scan_page(photo: NDArray[np.uint8]) -> ScanResult:
-    """Clean a BGR photo, retaining its framing when no page boundary is found."""
+def scan_page(photo: NDArray[np.uint8], *, corners: ArrayLike | None = None) -> ScanResult:
+    """Clean a BGR photo using supplied corners or automatic page detection."""
     if photo.dtype != np.uint8 or photo.ndim != 3 or photo.shape[2] != 3:
         raise ValueError("Expected an 8-bit BGR photo.")
     if min(photo.shape[:2]) < 32:
         raise ValueError("The photo must be at least 32 pixels wide and tall.")
 
     gray = cv2.cvtColor(photo, cv2.COLOR_BGR2GRAY)
-    corners = detect_page(gray)
-    page = gray if corners is None else straighten(gray, corners)
-    return ScanResult(clean=clean_page(page), corners=corners)
+    page_corners = detect_page(gray) if corners is None else validate_corners(corners, gray.shape)
+    page = gray if page_corners is None else straighten(gray, page_corners)
+    return ScanResult(clean=clean_page(page), corners=page_corners)
+
+
+def validate_corners(corners: ArrayLike, shape: tuple[int, int]) -> NDArray[np.float32]:
+    height, width = shape
+    points = np.asarray(corners, dtype=np.float64)
+    if points.shape != (4, 2) or not np.isfinite(points).all():
+        raise ValueError("Supply four finite (x, y) corner coordinates.")
+    if np.any(points < 0) or np.any(points > [width - 1, height - 1]):
+        raise ValueError(f"All corners must be inside the {width} by {height} photo.")
+
+    page = points.astype(np.float32)
+    if not cv2.isContourConvex(page) or cv2.contourArea(page, oriented=True) <= 0:
+        raise ValueError(
+            "Corners must form a convex page in top-left, top-right, bottom-right, bottom-left order."
+        )
+    sides = np.roll(page, -1, axis=0) - page
+    if np.min(np.linalg.norm(sides, axis=1)) < 1:
+        raise ValueError("Each page edge must span at least one pixel.")
+    return page
 
 
 def detect_page(gray: NDArray[np.uint8]) -> NDArray[np.float32] | None:

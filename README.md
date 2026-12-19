@@ -63,9 +63,22 @@ python -m ml.scan_page data/raw/page-001.jpg results/page-001-clean.png
 Replace `page-001.jpg` with a photo of your own. The scanner accepts JPEG, PNG,
 HEIC, and WebP. It supports EXIF orientation for JPEG and container rotation
 for HEIC. The command saves a grayscale PNG and prints the inferred corners
-in the coordinates of the decoded, orientation-corrected photo. If it reports
-`"page_detected": false`, the output keeps the original framing and still
+in the coordinates of the decoded, orientation-corrected photo. If automatic
+detection finds no corners, the output keeps the original framing and still
 applies cleanup.
+
+Use `--rotate 90`, `--rotate 180`, or `--rotate 270` to turn a finished scan
+clockwise. To straighten a page manually, supply its four corners as pixel
+coordinates, starting at the top left and proceeding clockwise. Coordinates
+are measured from the upper-left pixel of the photo after metadata rotation.
+
+```bash
+python -m ml.scan_page data/raw/page-001.jpg results/page-001-manual.png \
+  --corners 140 205 1125 145 1135 1570 30 1565
+```
+
+Replace the example coordinates with those of your page. If you combine
+`--corners` and `--rotate`, the crop happens first.
 
 Use these outputs to inspect the baseline on real notes before tuning it.
 Page detection accuracy and OCR error rates require labeled photos.
