@@ -29,6 +29,12 @@ from backend.app.services.semantic import search_model
 MAX_UPLOAD_BYTES = 20 * 1024 * 1024
 MAX_IMAGE_PIXELS = 25_000_000
 PHOTO_FORMATS = ("JPEG", "PNG", "HEIF", "WEBP")
+PHOTO_DOWNLOADS = {
+    "JPEG": ("image/jpeg", "jpg"),
+    "PNG": ("image/png", "png"),
+    "HEIF": ("image/heif", "heic"),
+    "WEBP": ("image/webp", "webp"),
+}
 ROOT = Path(__file__).resolve().parents[2]
 FRONTEND = ROOT / "frontend"
 
@@ -74,6 +80,22 @@ def check_png(scan: UploadFile) -> None:
     except (OSError, ValueError, SyntaxError) as error:
         raise HTTPException(400, "Upload a readable PNG scan.") from error
     scan.file.seek(0)
+
+
+def read_original(photo: UploadFile) -> tuple[bytes, str]:
+    check_upload_size(photo)
+    try:
+        with Image.open(photo.file, formats=PHOTO_FORMATS) as source:
+            if source.width * source.height > MAX_IMAGE_PIXELS:
+                raise Image.DecompressionBombError()
+            source.load()
+            image_format = source.format or ""
+    except Image.DecompressionBombError as error:
+        raise HTTPException(413, "Upload a photo no larger than 25 megapixels.") from error
+    except (OSError, ValueError, SyntaxError) as error:
+        raise HTTPException(400, "Upload a readable original photo.") from error
+    photo.file.seek(0)
+    return photo.file.read(), image_format
 
 
 @app.post(
@@ -150,10 +172,12 @@ def save_page(
     title: Annotated[str, Form(min_length=1, max_length=160)],
     transcript: Annotated[str, Form(max_length=100_000)] = "",
     subject: Annotated[str, Form(max_length=100)] = "",
+    original: UploadFile | None = None,
 ) -> Response:
     title = page_title(title)
     check_png(scan)
-    request.app.state.library.save(page_id, title, transcript, scan.file.read(), subject.strip())
+    source = read_original(original) if original is not None else None
+    request.app.state.library.save(page_id, title, transcript, scan.file.read(), subject.strip(), source)
     return Response(status_code=204)
 
 
@@ -193,6 +217,20 @@ def page_image(request: Request, page_id: UUID) -> Response:
     if png is None:
         raise HTTPException(404, "Page not found.")
     return Response(png, media_type="image/png", headers={"Cache-Control": "no-store"})
+
+
+@app.get("/pages/{page_id}/original")
+def page_original(request: Request, page_id: UUID) -> Response:
+    original = request.app.state.library.original(page_id)
+    if original is None:
+        raise HTTPException(404, "No original photo is saved for this page.")
+    data, image_format = original
+    media_type, suffix = PHOTO_DOWNLOADS[image_format]
+    return Response(data, media_type=media_type, headers={
+        "Content-Disposition": f'attachment; filename="notelens-original.{suffix}"',
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff",
+    })
 
 
 def pdf_attachment(pdf: bytes | None, filename: str) -> Response:

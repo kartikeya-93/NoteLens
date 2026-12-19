@@ -114,7 +114,8 @@ keep your corrections after leaving the page or starting another scan.
 Enter a title and optional subject, then click **Save to library** to keep the
 PNG and current transcript together. Search by title or transcript text and
 filter by subject. Expand a saved page to open its scan or choose **Edit details**
-to update its title, subject, or transcript. The local SQLite library lives at
+to update its title, subject, or transcript. New library saves also keep the
+original upload, available through **Download original**. The local SQLite library lives at
 `results/library.sqlite3`. Set
 `NOTELENS_LIBRARY_PATH` to use a different database file.
 

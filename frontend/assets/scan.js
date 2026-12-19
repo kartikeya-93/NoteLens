@@ -422,6 +422,14 @@ async function refreshLibrary(expandedId) {
       const exports = document.createElement("div");
       exports.className = "scan-actions";
       exports.append(link, pdf);
+      if (page.original_format) {
+        const originalPhoto = document.createElement("a");
+        originalPhoto.className = "download";
+        originalPhoto.href = `/pages/${page.id}/original`;
+        originalPhoto.setAttribute("download", "");
+        originalPhoto.textContent = "Download original";
+        exports.append(originalPhoto);
+      }
       details.append(title, text, exports, editPage(page));
       item.append(details);
       libraryPages.append(item);
@@ -442,6 +450,7 @@ savePage.addEventListener("submit", async (event) => {
   const button = savePage.querySelector("button");
   const body = new FormData(savePage);
   body.append("scan", scanImage, "scan.png");
+  body.append("original", selectedPhoto);
   body.append("transcript", transcriptInput.value);
   button.disabled = true;
   showStatus(saveStatus, "Saving page…");
