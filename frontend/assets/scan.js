@@ -15,6 +15,13 @@ const transcript = document.querySelector("#transcript");
 const ocrStatus = document.querySelector("#ocr-status");
 const transcriptInput = document.querySelector("#transcript-input");
 const downloadText = document.querySelector("#download-text");
+const savePage = document.querySelector("#save-page");
+const pageTitle = document.querySelector("#page-title");
+const saveStatus = document.querySelector("#save-status");
+const searchLibrary = document.querySelector("#search-library");
+const libraryQuery = document.querySelector("#library-query");
+const libraryStatus = document.querySelector("#library-status");
+const libraryPages = document.querySelector("#library-pages");
 
 let selectedPhoto = null;
 let originalUrl = null;
@@ -22,14 +29,16 @@ let scanUrl = null;
 let scanImage = null;
 let activeScan = null;
 let activeOcr = null;
+let pageId = null;
+let activeSearch = null;
 
 function showStatus(element, message, isError = false) {
   element.textContent = message;
   element.toggleAttribute("data-error", isError);
 }
 
-async function upload(path, body, signal, fallbackMessage) {
-  const response = await fetch(path, { method: "POST", body, signal });
+async function upload(path, body, signal, fallbackMessage, method = "POST") {
+  const response = await fetch(path, { method, body, signal });
   if (!response.ok) {
     const error = await response.json().catch(() => ({}));
     throw new Error(typeof error.detail === "string" ? error.detail : fallbackMessage);
@@ -46,6 +55,10 @@ function clearScan() {
   if (scanUrl) URL.revokeObjectURL(scanUrl);
   scanUrl = null;
   scanImage = null;
+  pageId = null;
+  savePage.hidden = true;
+  savePage.querySelector("button").disabled = false;
+  showStatus(saveStatus, "");
 
   activeOcr?.abort();
   activeOcr = null;
@@ -124,6 +137,7 @@ form.addEventListener("submit", async (event) => {
     const png = await response.blob();
     if (activeScan !== controller) return;
     scanImage = png;
+    pageId = crypto.randomUUID();
     scanUrl = URL.createObjectURL(png);
     cleaned.src = scanUrl;
     cleaned.hidden = false;
@@ -133,6 +147,8 @@ form.addEventListener("submit", async (event) => {
     download.download = `${stem}-clean.png`;
     download.hidden = false;
     readText.hidden = false;
+    pageTitle.value = stem.slice(0, 160);
+    savePage.hidden = false;
     showStatus(status, response.headers.get("X-Page-Detected") === "true"
       ? "Page cropped and straightened."
       : "Full frame cleaned.");
@@ -191,3 +207,69 @@ downloadText.addEventListener("click", () => {
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 });
+
+async function refreshLibrary() {
+  activeSearch?.abort();
+  const controller = new AbortController();
+  activeSearch = controller;
+  const query = libraryQuery.value.trim();
+  try {
+    const response = await fetch(`/pages?q=${encodeURIComponent(query)}`, { signal: controller.signal });
+    if (!response.ok) throw new Error("The library could not be loaded.");
+    const pages = await response.json();
+    if (activeSearch !== controller) return;
+    libraryPages.replaceChildren();
+
+    for (const page of pages) {
+      const item = document.createElement("li");
+      const details = document.createElement("details");
+      const title = document.createElement("summary");
+      title.textContent = page.title;
+      const text = document.createElement("p");
+      text.textContent = page.transcript || "No transcript saved.";
+      const link = document.createElement("a");
+      link.className = "download";
+      link.href = `/pages/${page.id}/image`;
+      link.target = "_blank";
+      link.rel = "noopener";
+      link.textContent = "Open scan PNG";
+      details.append(title, text, link);
+      item.append(details);
+      libraryPages.append(item);
+    }
+
+    const emptyMessage = query ? "No matching pages." : "No saved pages yet.";
+    showStatus(libraryStatus, pages.length ? "" : emptyMessage);
+  } catch (error) {
+    if (activeSearch === controller) showStatus(libraryStatus, error.message, true);
+  }
+}
+
+savePage.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (!scanImage || !pageId) return;
+
+  const id = pageId;
+  const button = savePage.querySelector("button");
+  const body = new FormData(savePage);
+  body.append("scan", scanImage, "scan.png");
+  body.append("transcript", transcriptInput.value);
+  button.disabled = true;
+  showStatus(saveStatus, "Saving page…");
+  try {
+    await upload(`/pages/${id}`, body, undefined, "The page could not be saved.", "PUT");
+    if (id === pageId) showStatus(saveStatus, "Saved to library.");
+    await refreshLibrary();
+  } catch (error) {
+    if (id === pageId) showStatus(saveStatus, error.message, true);
+  } finally {
+    if (id === pageId) button.disabled = false;
+  }
+});
+
+searchLibrary.addEventListener("submit", (event) => {
+  event.preventDefault();
+  refreshLibrary();
+});
+
+refreshLibrary();

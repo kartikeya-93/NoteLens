@@ -2,14 +2,16 @@
 
 from contextlib import asynccontextmanager
 from io import BytesIO
+import os
 from pathlib import Path
 import shutil
 import subprocess
 from tempfile import TemporaryDirectory
 from typing import Annotated
+from uuid import UUID
 
 import cv2
-from fastapi import FastAPI, File, HTTPException, Request, Response, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Request, Response, UploadFile
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 import numpy as np
@@ -17,16 +19,20 @@ from PIL import Image
 
 from backend.app.pipeline.images import load_photo
 from backend.app.pipeline.scan import scan_page
+from backend.app.services.library import Library
 from backend.app.services.ocr import VisionOCR
 
 
 MAX_UPLOAD_BYTES = 20 * 1024 * 1024
 MAX_IMAGE_PIXELS = 25_000_000
 PHOTO_FORMATS = ("JPEG", "PNG", "HEIF", "WEBP")
-FRONTEND = Path(__file__).resolve().parents[2] / "frontend"
+ROOT = Path(__file__).resolve().parents[2]
+FRONTEND = ROOT / "frontend"
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    app.state.library = Library(Path(os.environ.get("NOTELENS_LIBRARY_PATH", ROOT / "results/library.sqlite3")))
     with TemporaryDirectory(prefix="notelens-vision-") as directory:
         app.state.vision = VisionOCR(Path(directory))
         yield
@@ -44,6 +50,20 @@ def scan_workspace() -> FileResponse:
 def check_upload_size(upload: UploadFile) -> None:
     if upload.size is not None and upload.size > MAX_UPLOAD_BYTES:
         raise HTTPException(413, "Upload an image no larger than 20 MiB.")
+
+
+def check_png(scan: UploadFile) -> None:
+    check_upload_size(scan)
+    try:
+        with Image.open(scan.file, formats=("PNG",)) as image:
+            if image.width * image.height > MAX_IMAGE_PIXELS:
+                raise HTTPException(413, "Upload a scan no larger than 25 megapixels.")
+            image.verify()
+    except Image.DecompressionBombError as error:
+        raise HTTPException(413, "Upload a scan no larger than 25 megapixels.") from error
+    except (OSError, ValueError, SyntaxError) as error:
+        raise HTTPException(400, "Upload a readable PNG scan.") from error
+    scan.file.seek(0)
 
 
 @app.post(
@@ -81,19 +101,8 @@ def read_scan(
     request: Request, scan: Annotated[UploadFile, File(description="Cleaned PNG from the scanner")],
 ) -> dict[str, str]:
     """Recognize text in a cleaned scan using Apple Vision."""
-    check_upload_size(scan)
+    check_png(scan)
     try:
-        with Image.open(scan.file, formats=("PNG",)) as image:
-            if image.width * image.height > MAX_IMAGE_PIXELS:
-                raise HTTPException(413, "Upload a scan no larger than 25 megapixels.")
-            image.verify()
-    except Image.DecompressionBombError as error:
-        raise HTTPException(413, "Upload a scan no larger than 25 megapixels.") from error
-    except (OSError, ValueError, SyntaxError) as error:
-        raise HTTPException(400, "Upload a readable PNG scan.") from error
-
-    try:
-        scan.file.seek(0)
         with TemporaryDirectory(prefix="notelens-read-") as directory:
             path = Path(directory) / "scan.png"
             with path.open("wb") as file:
@@ -108,3 +117,30 @@ def read_scan(
     except subprocess.CalledProcessError as error:
         raise HTTPException(503, "Apple Vision could not read this scan. Try again.") from error
     return {"text": text}
+
+
+@app.put("/pages/{page_id}", status_code=204)
+def save_page(
+    request: Request, page_id: UUID, scan: UploadFile,
+    title: Annotated[str, Form(min_length=1, max_length=160)],
+    transcript: Annotated[str, Form(max_length=100_000)] = "",
+) -> Response:
+    title = title.strip()
+    if not title:
+        raise HTTPException(422, "Enter a title for the page.")
+    check_png(scan)
+    request.app.state.library.save(page_id, title, transcript, scan.file.read())
+    return Response(status_code=204)
+
+
+@app.get("/pages")
+def list_pages(request: Request, q: str = "") -> list[dict[str, str]]:
+    return request.app.state.library.search(q.strip())
+
+
+@app.get("/pages/{page_id}/image")
+def page_image(request: Request, page_id: UUID) -> Response:
+    png = request.app.state.library.image(page_id)
+    if png is None:
+        raise HTTPException(404, "Page not found.")
+    return Response(png, media_type="image/png", headers={"Cache-Control": "no-store"})

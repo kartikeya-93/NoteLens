@@ -293,3 +293,54 @@ h2 {
     flex-wrap: wrap;
   }
 }
+
+.library-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+#save-page {
+  margin-top: 1rem;
+}
+
+.library-controls input {
+  flex: 1 1 12rem;
+  min-width: 0;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  color: inherit;
+  background: #fff;
+}
+
+#save-status {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+#library-pages {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+#library-pages li {
+  padding-block: 0.8rem;
+  overflow-wrap: anywhere;
+  border-bottom: 1px solid var(--border);
+}
+
+#library-pages li:last-child {
+  border-bottom: 0;
+}
+
+#library-pages summary {
+  cursor: pointer;
+  font-weight: 650;
+}
+
+#library-pages p {
+  white-space: pre-wrap;
+}
