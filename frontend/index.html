@@ -5,9 +5,13 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#f7f6f2">
     <title>NoteLens</title>
+    <link rel="manifest" href="/manifest.webmanifest">
+    <link rel="icon" type="image/png" sizes="192x192" href="/assets/icon-192.png">
+    <link rel="apple-touch-icon" href="/assets/icon-192.png">
     <link rel="stylesheet" href="/assets/scan.css">
     <script src="/assets/scan.js" defer></script>
     <script src="/assets/camera.js" defer></script>
+    <script src="/assets/install.js" defer></script>
   </head>
   <body>
     <header class="site-header">
@@ -16,11 +20,15 @@
           <span class="brand-mark" aria-hidden="true"></span>
           NoteLens
         </a>
+        <button class="button button-secondary" id="install-notelens" type="button" hidden>Install NoteLens</button>
       </div>
     </header>
 
     <main class="shell workspace">
       <h1>Scan a notebook page</h1>
+      <p class="connection-status" id="connection-status" role="status" hidden>
+        Offline. Connect to the NoteLens server to scan or open saved pages.
+      </p>
       <form id="scan-form">
         <input id="photo" name="photo" type="file"
           accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif" hidden>

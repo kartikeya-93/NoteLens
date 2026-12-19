@@ -42,6 +42,22 @@ input {
   background: #fff;
 }
 
+.site-header .shell {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+}
+
+.connection-status {
+  margin: 0 0 0.8rem;
+  padding: 0.7rem 0.9rem;
+  border: 1px solid #d8d1b1;
+  border-radius: 0.5rem;
+  background: #fcf7e5;
+  color: #503c0a;
+}
+
 .brand {
   display: inline-flex;
   align-items: center;

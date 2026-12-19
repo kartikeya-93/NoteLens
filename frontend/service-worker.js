@@ -1,0 +1,44 @@
+const CACHE_PREFIX = "notelens-interface-";
+const CACHE_NAME = `${CACHE_PREFIX}1`;
+const INTERFACE = [
+  "/",
+  "/manifest.webmanifest",
+  "/assets/scan.css",
+  "/assets/scan.js",
+  "/assets/camera.js",
+  "/assets/install.js",
+  "/assets/icon-192.png",
+  "/assets/icon-512.png",
+];
+
+self.addEventListener("install", (event) => {
+  event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.addAll(INTERFACE)));
+});
+
+self.addEventListener("activate", (event) => {
+  event.waitUntil((async () => {
+    const names = await caches.keys();
+    await Promise.all(names.filter((name) => name.startsWith(CACHE_PREFIX) && name !== CACHE_NAME)
+      .map((name) => caches.delete(name)));
+    await self.clients.claim();
+  })());
+});
+
+async function loadInterface(request) {
+  const cache = await caches.open(CACHE_NAME);
+  try {
+    const response = await fetch(request);
+    if (response.ok) await cache.put(request, response.clone()).catch(() => {});
+    return response;
+  } catch {
+    return await cache.match(request) || Response.error();
+  }
+}
+
+self.addEventListener("fetch", (event) => {
+  const url = new URL(event.request.url);
+  if (event.request.method === "GET" && url.origin === self.location.origin
+      && !url.search && INTERFACE.includes(url.pathname)) {
+    event.respondWith(loadInterface(event.request));
+  }
+});

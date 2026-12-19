@@ -101,6 +101,12 @@ to save it. Uploads can be up to 20 MiB and 25 megapixels.
 access is available. It checks for low light and low detail while you frame
 the page. Other browsers can use their built-in camera picker when supported.
 
+On localhost or an HTTPS deployment, supporting browsers can install NoteLens
+as a standalone app. Use **Install NoteLens** if shown, or your browser's
+install option. The installed interface can open offline. Scanning, OCR, and
+library access still require the NoteLens server. The browser caches only
+the interface files.
+
 If the photo can be previewed by the browser, use **Adjust crop** to move its
 four page corners with a pointer or the arrow keys, then click **Apply crop**.
 Any transcript edits stay in place. Save again to update an existing library entry.

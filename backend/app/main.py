@@ -56,6 +56,18 @@ def scan_workspace() -> FileResponse:
     return FileResponse(FRONTEND / "index.html")
 
 
+@app.get("/manifest.webmanifest", include_in_schema=False)
+def web_manifest() -> FileResponse:
+    return FileResponse(FRONTEND / "manifest.webmanifest", media_type="application/manifest+json")
+
+
+@app.get("/service-worker.js", include_in_schema=False)
+def service_worker() -> FileResponse:
+    return FileResponse(
+        FRONTEND / "service-worker.js", media_type="text/javascript", headers={"Cache-Control": "no-cache"},
+    )
+
+
 def check_upload_size(upload: UploadFile) -> None:
     if upload.size is not None and upload.size > MAX_UPLOAD_BYTES:
         raise HTTPException(413, "Upload an image no larger than 20 MiB.")
