@@ -7,6 +7,7 @@
     <title>NoteLens</title>
     <link rel="stylesheet" href="/assets/scan.css">
     <script src="/assets/scan.js" defer></script>
+    <script src="/assets/camera.js" defer></script>
   </head>
   <body>
     <header class="site-header">
@@ -27,6 +28,8 @@
           <button class="button button-secondary" id="choose-photo" type="button">
             Choose photo
           </button>
+          <button class="button button-secondary" id="open-camera" type="button">Use camera</button>
+          <input id="native-camera" type="file" accept="image/*" capture="environment" hidden>
           <div class="file-info">
             <span id="filename">JPEG, PNG, HEIC or WebP</span>
             <span class="file-hint">Or drop a photo here</span>
@@ -113,6 +116,19 @@
         </div>
       </section>
       <datalist id="subject-options"></datalist>
+      <dialog class="workspace-dialog" id="camera-dialog" aria-labelledby="camera-title">
+        <h2 id="camera-title">Capture a notebook page</h2>
+        <p>Keep all four page corners inside the guide.</p>
+        <div class="camera-frame" id="camera-frame" hidden>
+          <video id="camera-preview" playsinline muted autoplay aria-label="Live camera preview"></video>
+          <span class="camera-guide" aria-hidden="true"></span>
+        </div>
+        <p class="status" id="camera-status" role="status"></p>
+        <div class="crop-actions">
+          <button class="button button-secondary" id="close-camera" type="button">Close</button>
+          <button class="button button-primary" id="capture-photo" type="button" disabled>Use photo</button>
+        </div>
+      </dialog>
       <dialog id="crop-dialog" aria-labelledby="crop-title">
         <h2 id="crop-title">Adjust page corners</h2>
         <p>Drag each corner to the page edge, or use the arrow keys.</p>
