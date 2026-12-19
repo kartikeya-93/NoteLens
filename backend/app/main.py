@@ -2,6 +2,7 @@
 
 from contextlib import asynccontextmanager, closing
 from io import BytesIO
+import json
 import os
 from pathlib import Path
 import shutil
@@ -79,7 +80,10 @@ def check_png(scan: UploadFile) -> None:
     response_class=Response,
     responses={200: {"content": {"image/png": {}}, "description": "Cleaned page"}},
 )
-def create_scan(photo: Annotated[UploadFile, File(description="JPEG, PNG, HEIC, or WebP")]) -> Response:
+def create_scan(
+    photo: Annotated[UploadFile, File(description="JPEG, PNG, HEIC, or WebP")],
+    corners: Annotated[str | None, Form(max_length=320, description="Four normalized corner pairs in clockwise order")] = None,
+) -> Response:
     """Clean an uploaded notebook photo and return the scan as a PNG."""
     check_upload_size(photo)
 
@@ -90,18 +94,29 @@ def create_scan(photo: Annotated[UploadFile, File(description="JPEG, PNG, HEIC, 
     except (OSError, ValueError) as error:
         raise HTTPException(400, "Upload a readable JPEG, PNG, HEIC, or WebP photo.") from error
 
+    frame = np.array([max(1, rgb.width - 1), max(1, rgb.height - 1)])
     try:
-        result = scan_page(cv2.cvtColor(np.asarray(rgb), cv2.COLOR_RGB2BGR))
-    except ValueError as error:
+        points = None
+        if corners is not None:
+            relative = np.asarray(json.loads(corners), dtype=np.float64)
+            if (
+                relative.shape != (4, 2)
+                or not np.isfinite(relative).all()
+                or np.any((relative < 0) | (relative > 1))
+            ):
+                raise ValueError("Choose four crop corners inside the photo.")
+            points = relative * frame
+        result = scan_page(cv2.cvtColor(np.asarray(rgb), cv2.COLOR_RGB2BGR), corners=points)
+    except (ValueError, TypeError, OverflowError) as error:
         raise HTTPException(422, str(error)) from error
 
     png = BytesIO()
     Image.fromarray(result.clean).save(png, format="PNG")
-    return Response(
-        png.getvalue(),
-        media_type="image/png",
-        headers={"X-Page-Detected": "true" if result.corners is not None else "false"},
-    )
+    headers = {"X-Page-Detected": "true" if corners is None and result.corners is not None else "false"}
+    if result.corners is not None:
+        relative = np.clip(result.corners / frame, 0, 1)
+        headers["X-Page-Corners"] = json.dumps(relative.round(6).tolist(), separators=(",", ":"))
+    return Response(png.getvalue(), media_type="image/png", headers=headers)
 
 
 @app.post("/ocr")

@@ -206,6 +206,7 @@ h2 {
 
 .scan-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.7rem;
 }
@@ -368,4 +369,62 @@ h2 {
 
 .page-editor button {
   justify-self: start;
+}
+
+#crop-dialog {
+  width: fit-content;
+  max-width: calc(100% - 1rem);
+  max-height: calc(100% - 1rem);
+  padding: 1.15rem;
+  border: 1px solid var(--border);
+  border-radius: 0.9rem;
+  color: inherit;
+}
+
+#crop-dialog::backdrop {
+  background: #172a23aa;
+}
+
+#crop-dialog > p {
+  font-size: 0.88rem;
+}
+
+.crop-image {
+  position: relative;
+  width: fit-content;
+  margin: 0.5rem auto;
+}
+
+.crop-image img {
+  display: block;
+  max-width: min(70vw, 700px);
+  max-height: 62vh;
+}
+
+.crop-selection {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: #10aa7940;
+}
+
+.crop-handle {
+  position: absolute;
+  width: 1.7rem;
+  height: 1.7rem;
+  padding: 0;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  background: var(--accent);
+  transform: translate(-50%, -50%);
+  box-shadow: 0 0 0 1px var(--accent);
+  cursor: grab;
+  touch-action: none;
+}
+
+.crop-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.6rem;
+  margin-top: 0.8rem;
 }

@@ -54,6 +54,7 @@
           <header class="preview-header">
             <h2 id="cleaned-title">Cleaned scan</h2>
             <div class="scan-actions">
+              <button class="read-text" id="adjust-crop" type="button" hidden>Adjust crop</button>
               <button class="read-text" id="read-text" type="button" hidden>Read text</button>
               <a class="download" id="download" download hidden>Download PNG</a>
             </div>
@@ -106,6 +107,23 @@
         </div>
       </section>
       <datalist id="subject-options"></datalist>
+      <dialog id="crop-dialog" aria-labelledby="crop-title">
+        <h2 id="crop-title">Adjust page corners</h2>
+        <p>Drag each corner to the page edge, or use the arrow keys.</p>
+        <div class="crop-image" id="crop-image">
+          <img id="crop-preview" alt="Photo with adjustable crop corners">
+          <span class="crop-selection" id="crop-selection" aria-hidden="true"></span>
+          <button class="crop-handle" type="button" aria-label="Top left corner"></button>
+          <button class="crop-handle" type="button" aria-label="Top right corner"></button>
+          <button class="crop-handle" type="button" aria-label="Bottom right corner"></button>
+          <button class="crop-handle" type="button" aria-label="Bottom left corner"></button>
+        </div>
+        <p class="status" id="crop-status" role="status"></p>
+        <div class="crop-actions">
+          <button class="button button-secondary" id="cancel-crop" type="button">Cancel</button>
+          <button class="button button-primary" id="apply-crop" type="button">Apply crop</button>
+        </div>
+      </dialog>
       <template id="page-editor">
         <details class="page-editor">
           <summary>Edit details</summary>

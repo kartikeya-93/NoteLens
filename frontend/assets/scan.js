@@ -36,6 +36,17 @@ let activeScan = null;
 let activeOcr = null;
 let pageId = null;
 let activeSearch = null;
+const adjustCrop = document.querySelector("#adjust-crop");
+const cropDialog = document.querySelector("#crop-dialog");
+const cropImage = document.querySelector("#crop-image");
+const cropPreview = document.querySelector("#crop-preview");
+const cropSelection = document.querySelector("#crop-selection");
+const cropStatus = document.querySelector("#crop-status");
+const cropHandles = [...document.querySelectorAll(".crop-handle")];
+const cancelCrop = document.querySelector("#cancel-crop");
+const applyCrop = document.querySelector("#apply-crop");
+let scanCorners = null;
+let cropPoints = [];
 
 function showStatus(element, message, isError = false) {
   element.textContent = message;
@@ -60,6 +71,9 @@ function clearScan() {
   if (scanUrl) URL.revokeObjectURL(scanUrl);
   scanUrl = null;
   scanImage = null;
+  scanCorners = null;
+  adjustCrop.hidden = true;
+  adjustCrop.disabled = false;
   pageId = null;
   savePage.hidden = true;
   pageSubject.value = "";
@@ -75,6 +89,18 @@ function clearScan() {
   transcriptInput.value = "";
   downloadText.hidden = true;
   showStatus(ocrStatus, "");
+}
+
+function displayScan(png, headers) {
+  scanImage = png;
+  scanCorners = JSON.parse(headers.get("X-Page-Corners") || "null");
+  if (scanUrl) URL.revokeObjectURL(scanUrl);
+  scanUrl = URL.createObjectURL(png);
+  cleaned.src = scanUrl;
+  cleaned.hidden = false;
+  cleanedPlaceholder.hidden = true;
+  download.href = scanUrl;
+  adjustCrop.hidden = original.hidden;
 }
 
 function selectPhoto(photo) {
@@ -105,11 +131,13 @@ photoInput.addEventListener("change", () => {
 original.addEventListener("load", () => {
   original.hidden = false;
   originalPlaceholder.hidden = true;
+  adjustCrop.hidden = !scanImage;
 });
 original.addEventListener("error", () => {
   original.hidden = true;
   originalPlaceholder.hidden = false;
   originalPlaceholder.textContent = "Preview unavailable. You can still scan this file.";
+  adjustCrop.hidden = true;
 });
 
 dropZone.addEventListener("dragover", (event) => {
@@ -142,13 +170,8 @@ form.addEventListener("submit", async (event) => {
     const response = await upload("/scan", body, controller.signal, "The scan failed. Try again.");
     const png = await response.blob();
     if (activeScan !== controller) return;
-    scanImage = png;
+    displayScan(png, response.headers);
     pageId = crypto.randomUUID();
-    scanUrl = URL.createObjectURL(png);
-    cleaned.src = scanUrl;
-    cleaned.hidden = false;
-    cleanedPlaceholder.hidden = true;
-    download.href = scanUrl;
     const stem = photo.name.replace(/\.[^.]+$/, "") || "notelens";
     download.download = `${stem}-clean.png`;
     download.hidden = false;
@@ -168,12 +191,89 @@ form.addEventListener("submit", async (event) => {
   }
 });
 
+function drawCrop() {
+  const positions = cropPoints.map(([x, y]) => [`${100 * x}%`, `${100 * y}%`]);
+  cropSelection.style.clipPath = `polygon(${positions.map((point) => point.join(" ")).join(",")})`;
+  cropHandles.forEach((handle, index) => {
+    [handle.style.left, handle.style.top] = positions[index];
+  });
+}
+
+const clampUnit = (value) => Math.min(1, Math.max(0, value));
+
+adjustCrop.addEventListener("click", () => {
+  if (activeOcr || activeScan || !originalUrl) return;
+  cropPoints = (scanCorners || [[0.06, 0.06], [0.94, 0.06], [0.94, 0.94], [0.06, 0.94]])
+    .map((point) => [...point]);
+  cropPreview.src = originalUrl;
+  drawCrop();
+  showStatus(cropStatus, "");
+  cropDialog.showModal();
+});
+
+cropHandles.forEach((handle, index) => {
+  handle.addEventListener("pointerdown", (event) => handle.setPointerCapture(event.pointerId));
+  handle.addEventListener("pointermove", (event) => {
+    if (!handle.hasPointerCapture(event.pointerId)) return;
+    const box = cropImage.getBoundingClientRect();
+    cropPoints[index] = [
+      clampUnit((event.clientX - box.left) / box.width),
+      clampUnit((event.clientY - box.top) / box.height),
+    ];
+    drawCrop();
+  });
+  handle.addEventListener("keydown", (event) => {
+    const directions = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+    const direction = directions[event.key];
+    if (!direction || activeScan) return;
+    event.preventDefault();
+    const step = event.shiftKey ? 0.02 : 0.005;
+    cropPoints[index] = cropPoints[index].map((value, axis) => clampUnit(value + step * direction[axis]));
+    drawCrop();
+  });
+});
+
+cancelCrop.addEventListener("click", () => cropDialog.close());
+cropDialog.addEventListener("cancel", (event) => {
+  if (activeScan) event.preventDefault();
+});
+
+applyCrop.addEventListener("click", async () => {
+  if (activeScan || !selectedPhoto) return;
+  const controller = new AbortController();
+  activeScan = controller;
+  applyCrop.disabled = true;
+  cancelCrop.disabled = true;
+  cropHandles.forEach((handle) => { handle.disabled = true; });
+  showStatus(cropStatus, "Applying crop…");
+  const body = new FormData();
+  body.append("photo", selectedPhoto);
+  body.append("corners", JSON.stringify(cropPoints));
+  try {
+    const response = await upload("/scan", body, controller.signal, "The crop could not be applied.");
+    const png = await response.blob();
+    if (activeScan !== controller) return;
+    displayScan(png, response.headers);
+    showStatus(status, "Manual crop applied.");
+    showStatus(saveStatus, "");
+    cropDialog.close();
+  } catch (error) {
+    if (activeScan === controller) showStatus(cropStatus, error.message, true);
+  } finally {
+    if (activeScan === controller) activeScan = null;
+    applyCrop.disabled = false;
+    cancelCrop.disabled = false;
+    cropHandles.forEach((handle) => { handle.disabled = false; });
+  }
+});
+
 readText.addEventListener("click", async () => {
   if (!scanImage || activeOcr) return;
 
   const controller = new AbortController();
   activeOcr = controller;
   readText.disabled = true;
+  adjustCrop.disabled = true;
   transcript.hidden = false;
   showStatus(ocrStatus, "Reading text… The first run may take a minute.");
   transcript.scrollIntoView({ block: "nearest" });
@@ -196,6 +296,7 @@ readText.addEventListener("click", async () => {
     if (activeOcr === controller) {
       activeOcr = null;
       readText.disabled = false;
+      adjustCrop.disabled = false;
     }
   }
 });
