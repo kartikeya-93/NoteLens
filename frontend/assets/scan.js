@@ -26,6 +26,7 @@ const subjectOptions = document.querySelector("#subject-options");
 const pageEditor = document.querySelector("#page-editor");
 const libraryStatus = document.querySelector("#library-status");
 const libraryPages = document.querySelector("#library-pages");
+const exportLibrary = document.querySelector("#export-library");
 
 let selectedPhoto = null;
 let originalUrl = null;
@@ -254,6 +255,8 @@ async function refreshLibrary(expandedId) {
     if (activeSearch !== controller) return;
     subjectOptions.replaceChildren(...subjects.map((name) => new Option(name, name)));
     libraryPages.replaceChildren();
+    exportLibrary.href = `/library.pdf?${params}`;
+    exportLibrary.hidden = pages.length === 0;
 
     for (const page of pages) {
       const item = document.createElement("li");
@@ -270,7 +273,15 @@ async function refreshLibrary(expandedId) {
       link.target = "_blank";
       link.rel = "noopener";
       link.textContent = "Open scan PNG";
-      details.append(title, text, link, editPage(page));
+      const pdf = document.createElement("a");
+      pdf.className = "download";
+      pdf.href = `/pages/${page.id}/pdf`;
+      pdf.setAttribute("download", "");
+      pdf.textContent = "Download PDF";
+      const exports = document.createElement("div");
+      exports.className = "scan-actions";
+      exports.append(link, pdf);
+      details.append(title, text, exports, editPage(page));
       item.append(details);
       libraryPages.append(item);
     }

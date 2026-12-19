@@ -1,5 +1,6 @@
 """Local storage for cleaned scans and their transcripts."""
 
+from collections.abc import Generator
 from contextlib import closing
 from pathlib import Path
 import sqlite3
@@ -52,16 +53,26 @@ class Library:
             return [subjects[key] for key in sorted(subjects)]
 
     def search(self, query: str, subject: str = "") -> list[dict[str, str]]:
+        return [
+            dict(row)
+            for row in self._matching_rows("id, title, subject, transcript, updated_at", query, subject)
+        ]
+
+    def matching_images(self, query: str, subject: str) -> Generator[bytes, None, None]:
+        for row in self._matching_rows("png", query, subject):
+            yield row["png"]
+
+    def _matching_rows(self, columns: str, query: str, subject: str) -> Generator[sqlite3.Row, None, None]:
         with closing(sqlite3.connect(self.path)) as connection:
             connection.row_factory = sqlite3.Row
             connection.create_function("casefold", 1, str.casefold, deterministic=True)
-            rows = connection.execute("""
-                SELECT id, title, subject, transcript, updated_at FROM pages
+            # Only the fixed column lists above are substituted into this statement.
+            yield from connection.execute(f"""
+                SELECT {columns} FROM pages
                 WHERE (? = '' OR casefold(subject) = ?)
                   AND (instr(casefold(title), ?) > 0 OR instr(casefold(transcript), ?) > 0)
                 ORDER BY updated_at DESC, rowid DESC
             """, (subject, subject.casefold(), query.casefold(), query.casefold()))
-            return [dict(row) for row in rows]
 
     def image(self, page_id: UUID) -> bytes | None:
         with closing(sqlite3.connect(self.path)) as connection:

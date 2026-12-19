@@ -108,6 +108,10 @@ to update its title, subject, or transcript. The local SQLite library lives at
 `results/library.sqlite3`. Set
 `NOTELENS_LIBRARY_PATH` to use a different database file.
 
+Use **Download PDF** on a saved page, or **Export shown pages as PDF** for
+the current search and subject filter. The PDF follows the library's display
+order and fits each scan to an A4 page with portrait or landscape orientation.
+
 The workspace uses `POST /scan`, available in the [API reference](http://127.0.0.1:8000/docs).
 The endpoint returns a PNG and an `X-Page-Detected` header. When the header is
 `false`, the scan keeps the original framing. The API returns each scan

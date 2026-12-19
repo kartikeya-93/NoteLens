@@ -1,6 +1,6 @@
 """Local HTTP entry point for the NoteLens scanner."""
 
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, closing
 from io import BytesIO
 import os
 from pathlib import Path
@@ -21,6 +21,7 @@ from backend.app.pipeline.images import load_photo
 from backend.app.pipeline.scan import scan_page
 from backend.app.services.library import Library
 from backend.app.services.ocr import VisionOCR
+from backend.app.services.pdf import export_scans
 
 
 MAX_UPLOAD_BYTES = 20 * 1024 * 1024
@@ -167,3 +168,26 @@ def page_image(request: Request, page_id: UUID) -> Response:
     if png is None:
         raise HTTPException(404, "Page not found.")
     return Response(png, media_type="image/png", headers={"Cache-Control": "no-store"})
+
+
+def pdf_attachment(pdf: bytes | None, filename: str) -> Response:
+    if pdf is None:
+        raise HTTPException(404, "No pages match this export.")
+    return Response(pdf, media_type="application/pdf", headers={
+        "Content-Disposition": f'attachment; filename="{filename}"',
+        "Cache-Control": "no-store",
+    })
+
+
+@app.get("/pages/{page_id}/pdf")
+def page_pdf(request: Request, page_id: UUID) -> Response:
+    image = request.app.state.library.image(page_id)
+    if image is None:
+        raise HTTPException(404, "Page not found.")
+    return pdf_attachment(export_scans([image]), "notelens-page.pdf")
+
+
+@app.get("/library.pdf")
+def library_pdf(request: Request, q: str = "", subject: str = "") -> Response:
+    with closing(request.app.state.library.matching_images(q.strip(), subject.strip())) as scans:
+        return pdf_attachment(export_scans(scans), "notelens-library.pdf")
