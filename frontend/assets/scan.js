@@ -35,6 +35,8 @@ let scanUrl = null;
 let scanImage = null;
 let activeScan = null;
 let activeOcr = null;
+let activePreview = null;
+let triedPreview = false;
 let pageId = null;
 let activeSearch = null;
 const adjustCrop = document.querySelector("#adjust-crop");
@@ -126,6 +128,9 @@ function selectPhoto(photo) {
 
   activeScan?.abort();
   activeScan = null;
+  activePreview?.abort();
+  activePreview = null;
+  triedPreview = false;
   clearScan();
   showStatus(status, "");
 
@@ -151,11 +156,35 @@ original.addEventListener("load", () => {
   originalPlaceholder.hidden = true;
   adjustCrop.hidden = !scanImage;
 });
-original.addEventListener("error", () => {
+original.addEventListener("error", async () => {
   original.hidden = true;
   originalPlaceholder.hidden = false;
-  originalPlaceholder.textContent = "Preview unavailable. You can still scan this file.";
   adjustCrop.hidden = true;
+  if (!selectedPhoto || triedPreview) {
+    originalPlaceholder.textContent = "Preview unavailable. You can still try scanning this file.";
+    return;
+  }
+
+  triedPreview = true;
+  const controller = new AbortController();
+  activePreview = controller;
+  originalPlaceholder.textContent = "Preparing preview…";
+  const body = new FormData();
+  body.append("photo", selectedPhoto);
+  try {
+    const response = await upload("/preview", body, controller.signal, "Preview unavailable.");
+    const preview = await response.blob();
+    if (activePreview !== controller) return;
+    if (originalUrl) URL.revokeObjectURL(originalUrl);
+    originalUrl = URL.createObjectURL(preview);
+    original.src = originalUrl;
+  } catch {
+    if (activePreview === controller) {
+      originalPlaceholder.textContent = "Preview unavailable. You can still try scanning this file.";
+    }
+  } finally {
+    if (activePreview === controller) activePreview = null;
+  }
 });
 
 dropZone.addEventListener("dragover", (event) => {

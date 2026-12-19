@@ -111,6 +111,26 @@ def read_original(photo: UploadFile) -> tuple[bytes, str]:
     return photo.file.read(), image_format
 
 
+def decode_upload(photo: UploadFile) -> Image.Image:
+    check_upload_size(photo)
+    try:
+        return load_photo(photo.file, formats=PHOTO_FORMATS, max_pixels=MAX_IMAGE_PIXELS)
+    except Image.DecompressionBombError as error:
+        raise HTTPException(413, "Upload a photo no larger than 25 megapixels.") from error
+    except (OSError, ValueError, SyntaxError) as error:
+        raise HTTPException(400, "Upload a readable JPEG, PNG, HEIC, or WebP photo.") from error
+
+
+@app.post("/preview", response_class=Response)
+def photo_preview(photo: UploadFile) -> Response:
+    """Preview an image using the same orientation as the scanner."""
+    image = decode_upload(photo)
+    image.thumbnail((1400, 1400), Image.Resampling.LANCZOS)
+    preview = BytesIO()
+    image.save(preview, format="PNG")
+    return Response(preview.getvalue(), media_type="image/png", headers={"Cache-Control": "no-store"})
+
+
 @app.post(
     "/scan",
     response_class=Response,
@@ -122,14 +142,7 @@ def create_scan(
     rotation: Annotated[int, Form(ge=0, le=270, multiple_of=90)] = 0,
 ) -> Response:
     """Clean an uploaded notebook photo and return the scan as a PNG."""
-    check_upload_size(photo)
-
-    try:
-        rgb = load_photo(photo.file, formats=PHOTO_FORMATS, max_pixels=MAX_IMAGE_PIXELS)
-    except Image.DecompressionBombError as error:
-        raise HTTPException(413, "Upload a photo no larger than 25 megapixels.") from error
-    except (OSError, ValueError) as error:
-        raise HTTPException(400, "Upload a readable JPEG, PNG, HEIC, or WebP photo.") from error
+    rgb = decode_upload(photo)
 
     frame = np.array([max(1, rgb.width - 1), max(1, rgb.height - 1)])
     try:

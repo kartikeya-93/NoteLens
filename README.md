@@ -107,8 +107,9 @@ install option. The installed interface can open offline. Scanning, OCR, and
 library access still require the NoteLens server. The browser caches only
 the interface files.
 
-If the photo can be previewed by the browser, use **Adjust crop** to move its
-four page corners with a pointer or the arrow keys, then click **Apply crop**.
+Use **Adjust crop** to move the four page corners with a pointer or the arrow
+keys, then click **Apply crop**. For formats the browser can't preview, such as
+HEIC on some browsers, NoteLens generates a preview locally on the server.
 Any transcript edits stay in place. Save again to update an existing library entry.
 Use **Rotate right** to turn the cleaned scan by 90 degrees while keeping its
 crop and transcript. The rotation is included in downloads and library saves.
