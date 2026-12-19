@@ -118,6 +118,20 @@ Use **Download PDF** on a saved page, or **Export shown pages as PDF** for
 the current search and subject filter. The PDF follows the library's display
 order and fits each scan to an A4 page with portrait or landscape orientation.
 
+### Search by meaning
+
+For local semantic search, install the optional runtime and download the public
+[MiniLM model](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2):
+
+```bash
+.venv/bin/python -m pip install -r backend/requirements-semantic.txt
+.venv/bin/python -m ml.download_search_model
+```
+
+Choose **Meaning** in the library search. It ranks up to 20 related pages in
+the selected subject using their titles and transcripts. Model setup downloads
+weights only. Queries and note text are processed on your machine.
+
 The workspace uses `POST /scan`, available in the [API reference](http://127.0.0.1:8000/docs).
 The endpoint returns a PNG and an `X-Page-Detected` header. When the header is
 `false`, the scan keeps the original framing. The API returns each scan

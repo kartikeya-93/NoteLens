@@ -8,7 +8,7 @@ from pathlib import Path
 import shutil
 import subprocess
 from tempfile import TemporaryDirectory
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 import cv2
@@ -23,6 +23,7 @@ from backend.app.pipeline.scan import scan_page
 from backend.app.services.library import Library
 from backend.app.services.ocr import VisionOCR
 from backend.app.services.pdf import export_scans
+from backend.app.services.semantic import search_model
 
 
 MAX_UPLOAD_BYTES = 20 * 1024 * 1024
@@ -169,8 +170,16 @@ def update_page(
 
 
 @app.get("/pages")
-def list_pages(request: Request, q: str = "", subject: str = "") -> list[dict[str, str]]:
-    return request.app.state.library.search(q.strip(), subject.strip())
+def list_pages(
+    request: Request, q: str = "", subject: str = "", mode: Literal["keyword", "meaning"] = "keyword",
+) -> list[dict[str, str]]:
+    library = request.app.state.library
+    if mode == "keyword" or not q.strip():
+        return library.search(q.strip(), subject.strip())
+    try:
+        return search_model().rank(q.strip(), library.search("", subject.strip()))
+    except (ImportError, FileNotFoundError) as error:
+        raise HTTPException(503, "Set up the local semantic search model first.") from error
 
 
 @app.get("/subjects")
@@ -204,6 +213,14 @@ def page_pdf(request: Request, page_id: UUID) -> Response:
 
 
 @app.get("/library.pdf")
-def library_pdf(request: Request, q: str = "", subject: str = "") -> Response:
-    with closing(request.app.state.library.matching_images(q.strip(), subject.strip())) as scans:
+def library_pdf(
+    request: Request, q: str = "", subject: str = "", mode: Literal["keyword", "meaning"] = "keyword",
+) -> Response:
+    library = request.app.state.library
+    if mode == "meaning" and q.strip():
+        pages = list_pages(request, q, subject, mode)
+        images = library.ordered_images([page["id"] for page in pages])
+    else:
+        images = library.matching_images(q.strip(), subject.strip())
+    with closing(images) as scans:
         return pdf_attachment(export_scans(scans), "notelens-library.pdf")

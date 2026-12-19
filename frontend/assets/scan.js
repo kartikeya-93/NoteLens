@@ -21,6 +21,7 @@ const pageSubject = document.querySelector("#page-subject");
 const saveStatus = document.querySelector("#save-status");
 const searchLibrary = document.querySelector("#search-library");
 const libraryQuery = document.querySelector("#library-query");
+const libraryMode = document.querySelector("#library-mode");
 const librarySubject = document.querySelector("#library-subject");
 const subjectOptions = document.querySelector("#subject-options");
 const pageEditor = document.querySelector("#page-editor");
@@ -380,13 +381,17 @@ async function refreshLibrary(expandedId) {
   activeSearch = controller;
   const query = libraryQuery.value.trim();
   const subject = librarySubject.value.trim();
-  const params = new URLSearchParams({ q: query, subject });
+  const params = new URLSearchParams({ q: query, subject, mode: libraryMode.value });
+  showStatus(libraryStatus, "Searching…");
   try {
     const [pagesResponse, subjectsResponse] = await Promise.all([
       fetch(`/pages?${params}`, { signal: controller.signal }),
       fetch("/subjects", { signal: controller.signal }),
     ]);
-    if (!pagesResponse.ok || !subjectsResponse.ok) throw new Error("The library could not be loaded.");
+    if (!pagesResponse.ok || !subjectsResponse.ok) {
+      const error = await pagesResponse.json().catch(() => ({}));
+      throw new Error(typeof error.detail === "string" ? error.detail : "The library could not be loaded.");
+    }
     const [pages, subjects] = await Promise.all([pagesResponse.json(), subjectsResponse.json()]);
     if (activeSearch !== controller) return;
     subjectOptions.replaceChildren(...subjects.map((name) => new Option(name, name)));

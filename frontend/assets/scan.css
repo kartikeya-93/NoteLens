@@ -306,7 +306,8 @@ h2 {
   margin-top: 1rem;
 }
 
-.library-controls input {
+.library-controls input,
+.library-controls select {
   flex: 1 1 12rem;
   min-width: 0;
   padding: 0.6rem 0.75rem;

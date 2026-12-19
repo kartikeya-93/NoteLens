@@ -99,6 +99,11 @@
           <form class="library-controls" id="search-library" role="search">
             <label for="library-query">Search saved pages</label>
             <input type="search" id="library-query" placeholder="Title or transcript">
+            <label for="library-mode">Match</label>
+            <select id="library-mode">
+              <option value="keyword">Keywords</option>
+              <option value="meaning">Meaning</option>
+            </select>
             <label for="library-subject">Filter by subject</label>
             <input id="library-subject" list="subject-options" placeholder="All subjects">
             <button class="button button-secondary" type="submit">Search</button>
