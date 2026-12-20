@@ -15,8 +15,10 @@ const transcript = document.querySelector("#transcript");
 const ocrStatus = document.querySelector("#ocr-status");
 const transcriptInput = document.querySelector("#transcript-input");
 const readOriginal = document.querySelector("#read-original");
+const readUncleanedCrop = document.querySelector("#read-uncleaned-crop");
 const originalOcrStatus = document.querySelector("#original-ocr-status");
 const originalReading = document.querySelector("#original-reading");
+const originalReadingLabel = document.querySelector("#original-reading-label");
 const originalReadingText = document.querySelector("#original-reading-text");
 const useOriginalReading = document.querySelector("#use-original-reading");
 const downloadText = document.querySelector("#download-text");
@@ -132,6 +134,8 @@ function clearScan() {
   downloadText.hidden = true;
   showStatus(ocrStatus, "");
   readOriginal.disabled = false;
+  readUncleanedCrop.disabled = false;
+  readUncleanedCrop.hidden = true;
   originalReading.hidden = true;
   originalReadingText.value = "";
   showStatus(originalOcrStatus, "");
@@ -152,6 +156,10 @@ function displayScan(png, headers) {
   restoreFullFrame.hidden = !scanCorners || scanCorners.every(
     (point, index) => point[0] === fullFrameCorners[index][0] && point[1] === fullFrameCorners[index][1],
   );
+  readUncleanedCrop.hidden = restoreFullFrame.hidden;
+  originalReading.hidden = true;
+  originalReadingText.value = "";
+  showStatus(originalOcrStatus, "");
   rotateScan.hidden = false;
 }
 
@@ -414,13 +422,17 @@ function showTranscript(text) {
   readText.hidden = true;
 }
 
-async function recognizeText(fromOriginal) {
+async function recognizeText(source) {
   if (!scanImage || !selectedPhoto || activeOcr || activeScan) return;
 
+  const fromOriginal = source !== "scan";
+  const crop = source === "crop" ? scanCorners : null;
+  const sourceName = crop ? "crop without cleanup" : "original photo";
   const controller = new AbortController();
   activeOcr = controller;
   readText.disabled = true;
   readOriginal.disabled = true;
+  readUncleanedCrop.disabled = true;
   adjustCrop.disabled = true;
   restoreFullFrame.disabled = true;
   transcript.hidden = false;
@@ -430,7 +442,8 @@ async function recognizeText(fromOriginal) {
     originalReading.hidden = true;
     body.append("photo", selectedPhoto);
     body.append("rotation", rotation);
-    showStatus(readingStatus, "Reading the original photo…");
+    if (crop) body.append("corners", JSON.stringify(crop));
+    showStatus(readingStatus, `Reading the ${sourceName}…`);
   } else {
     body.append("scan", scanImage, "scan.png");
     showStatus(readingStatus, "Reading text… The first run may take a minute.");
@@ -442,9 +455,10 @@ async function recognizeText(fromOriginal) {
     const { text } = await response.json();
     if (activeOcr !== controller) return;
     if (fromOriginal) {
+      originalReadingLabel.textContent = `Text from ${sourceName}`;
       originalReadingText.value = text;
       originalReading.hidden = !text.trim();
-      showStatus(readingStatus, text.trim() ? "" : "No text was found in the original photo.");
+      showStatus(readingStatus, text.trim() ? "" : `No text was found in the ${sourceName}.`);
     } else {
       showTranscript(text);
       showStatus(readingStatus, text ? "Review and edit the text below." : "You can type a transcript below.");
@@ -456,17 +470,19 @@ async function recognizeText(fromOriginal) {
       activeOcr = null;
       readText.disabled = false;
       readOriginal.disabled = false;
+      readUncleanedCrop.disabled = false;
       adjustCrop.disabled = false;
       restoreFullFrame.disabled = false;
     }
   }
 }
 
-readText.addEventListener("click", () => recognizeText(false));
-readOriginal.addEventListener("click", () => recognizeText(true));
+readText.addEventListener("click", () => recognizeText("scan"));
+readOriginal.addEventListener("click", () => recognizeText("original"));
+readUncleanedCrop.addEventListener("click", () => recognizeText("crop"));
 useOriginalReading.addEventListener("click", () => {
   showTranscript(originalReadingText.value);
-  showStatus(ocrStatus, "Transcript replaced with text from the original photo.");
+  showStatus(ocrStatus, "Transcript replaced with the alternate reading.");
   showStatus(saveStatus, "");
   transcriptInput.focus();
 });

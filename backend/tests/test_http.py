@@ -1,11 +1,14 @@
 from io import BytesIO
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 from uuid import uuid4
 
+import cv2
 import httpx
+import numpy as np
 from PIL import Image, ImageDraw, ImageOps
 from pypdf import PdfReader
 
@@ -60,7 +63,7 @@ class HttpTests(unittest.IsolatedAsyncioTestCase):
         invalid = await self.scan(corners="[[0,0],[1,1],[1,0],[0,1]]")
         self.assertEqual(invalid.status_code, 422)
 
-    async def test_ocr_reads_either_the_cleaned_scan_or_the_oriented_original(self):
+    async def test_ocr_reads_the_cleaned_scan_or_an_oriented_original_with_optional_crop(self):
         scan = await self.scan()
         jpeg = BytesIO()
         with Image.open(BytesIO(self.original)) as image:
@@ -68,7 +71,17 @@ class HttpTests(unittest.IsolatedAsyncioTestCase):
             exif[274] = 6
             image.save(jpeg, format="JPEG", exif=exif)
         with Image.open(jpeg) as image:
-            expected_original = ImageOps.exif_transpose(image).transpose(Image.Transpose.ROTATE_270)
+            oriented = ImageOps.exif_transpose(image)
+        expected_original = oriented.transpose(Image.Transpose.ROTATE_270)
+        left, top, right, bottom = 90, 80, 420, 350
+        crop = json.dumps([
+            [x / (oriented.width - 1), y / (oriented.height - 1)]
+            for x, y in [(left, top), (right, top), (right, bottom), (left, bottom)]
+        ])
+        raw_gray = cv2.cvtColor(np.asarray(oriented), cv2.COLOR_RGB2GRAY)
+        expected_crop = Image.fromarray(raw_gray[top:bottom + 1, left:right + 1]).transpose(
+            Image.Transpose.ROTATE_270,
+        )
 
         inputs = []
 
@@ -82,17 +95,27 @@ class HttpTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(app.state.ocr, "recognize", side_effect=recognize) as ocr:
             cleaned = await self.http.post("/ocr", files={"scan": cleaned_file})
             original = await self.http.post("/ocr", data={"rotation": 90}, files={"photo": original_file})
+            cropped = await self.http.post("/ocr", data={"rotation": 90, "corners": crop}, files={"photo": original_file})
+            wrong_source = await self.http.post("/ocr", data={"corners": crop}, files={"scan": cleaned_file})
+            invalid_crop = await self.http.post(
+                "/ocr", data={"corners": "[[0,0],[1,1],[1,0],[0,1]]"}, files={"photo": original_file},
+            )
             ambiguous = await self.http.post("/ocr", files={"scan": cleaned_file, "photo": original_file})
             missing = await self.http.post("/ocr")
         self.assertEqual(cleaned.status_code, 200)
         self.assertEqual(original.status_code, 200)
+        self.assertEqual(cropped.status_code, 200)
         self.assertEqual(cleaned.json(), original.json())
+        self.assertEqual(cropped.json(), original.json())
         with Image.open(BytesIO(scan.content)) as expected_scan:
             self.assertEqual(inputs[0], (expected_scan.size, expected_scan.tobytes()))
         self.assertEqual(inputs[1], (expected_original.size, expected_original.tobytes()))
+        self.assertEqual(inputs[2], (expected_crop.size, expected_crop.tobytes()))
+        self.assertEqual(wrong_source.status_code, 422)
+        self.assertEqual(invalid_crop.status_code, 422)
         self.assertEqual(ambiguous.status_code, 422)
         self.assertEqual(missing.status_code, 422)
-        self.assertEqual(ocr.call_count, 2)
+        self.assertEqual(ocr.call_count, 3)
 
     async def test_library_keeps_images_and_can_export_and_back_up(self):
         scan = await self.scan()

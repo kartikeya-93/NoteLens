@@ -97,10 +97,13 @@
           <textarea id="transcript-input" aria-labelledby="transcript-title"
             rows="8" spellcheck="false" hidden></textarea>
           <div class="original-reading">
-            <button class="button button-secondary" id="read-original" type="button">Read original photo</button>
+            <div class="scan-actions">
+              <button class="button button-secondary" id="read-uncleaned-crop" type="button" hidden>Read crop without cleanup</button>
+              <button class="button button-secondary" id="read-original" type="button">Read original photo</button>
+            </div>
             <p class="status" id="original-ocr-status" role="status"></p>
             <div id="original-reading" hidden>
-              <label for="original-reading-text">Text from original photo</label>
+              <label for="original-reading-text" id="original-reading-label">Text from original photo</label>
               <textarea id="original-reading-text" rows="6" readonly></textarea>
               <button class="button button-secondary" id="use-original-reading" type="button">Replace transcript</button>
             </div>

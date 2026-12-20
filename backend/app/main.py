@@ -21,7 +21,7 @@ from PIL import Image
 from starlette.background import BackgroundTask
 
 from backend.app.pipeline.images import load_photo, rotate_clockwise
-from backend.app.pipeline.scan import scan_page
+from backend.app.pipeline.scan import scan_page, straighten, validate_corners
 from backend.app.services.library import Library
 from backend.app.services.ocr import create_ocr
 from backend.app.services.pdf import export_scans
@@ -124,6 +124,17 @@ def decode_upload(photo: UploadFile) -> Image.Image:
         raise HTTPException(400, "Upload a readable JPEG, PNG, HEIC, or WebP photo.") from error
 
 
+def photo_corners(corners: str, image: Image.Image) -> np.ndarray:
+    relative = np.asarray(json.loads(corners), dtype=np.float64)
+    if (
+        relative.shape != (4, 2)
+        or not np.isfinite(relative).all()
+        or np.any((relative < 0) | (relative > 1))
+    ):
+        raise ValueError("Choose four crop corners inside the photo.")
+    return relative * np.array([image.width - 1, image.height - 1])
+
+
 @app.post("/preview", response_class=Response)
 def photo_preview(photo: UploadFile) -> Response:
     """Preview an image using the same orientation as the scanner."""
@@ -149,16 +160,7 @@ def create_scan(
 
     frame = np.array([max(1, rgb.width - 1), max(1, rgb.height - 1)])
     try:
-        points = None
-        if corners is not None:
-            relative = np.asarray(json.loads(corners), dtype=np.float64)
-            if (
-                relative.shape != (4, 2)
-                or not np.isfinite(relative).all()
-                or np.any((relative < 0) | (relative > 1))
-            ):
-                raise ValueError("Choose four crop corners inside the photo.")
-            points = relative * frame
+        points = None if corners is None else photo_corners(corners, rgb)
         result = scan_page(cv2.cvtColor(np.asarray(rgb), cv2.COLOR_RGB2BGR), corners=points)
     except (ValueError, TypeError, OverflowError) as error:
         raise HTTPException(422, str(error)) from error
@@ -181,15 +183,25 @@ def read_scan(
     scan: Annotated[UploadFile | None, File(description="Cleaned PNG from the scanner")] = None,
     photo: Annotated[UploadFile | None, File(description="Original JPEG, PNG, HEIC, or WebP")] = None,
     rotation: Annotated[int, Form(ge=0, le=270, multiple_of=90)] = 0,
+    corners: Annotated[str | None, Form(max_length=320, description="Crop corners for the original photo")] = None,
 ) -> dict[str, str]:
     """Recognize text in a cleaned scan or an original photo using local OCR."""
     if scan is not None and photo is not None:
         raise HTTPException(422, "Upload one cleaned scan or one original photo.")
+    if corners is not None and photo is None:
+        raise HTTPException(422, "Upload the original photo to read a crop without cleanup.")
     try:
         with TemporaryDirectory(prefix="notelens-read-") as directory:
             path = Path(directory) / "page.png"
             if photo is not None:
                 image = decode_upload(photo)
+                if corners is not None:
+                    try:
+                        gray = cv2.cvtColor(np.asarray(image), cv2.COLOR_RGB2GRAY)
+                        points = validate_corners(photo_corners(corners, image), gray.shape)
+                        image = Image.fromarray(straighten(gray, points))
+                    except (ValueError, TypeError, OverflowError) as error:
+                        raise HTTPException(422, str(error)) from error
                 rotate_clockwise(image, rotation).save(path, format="PNG")
             elif scan is not None:
                 check_png(scan)
