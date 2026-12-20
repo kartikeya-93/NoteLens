@@ -75,6 +75,8 @@ def detect_page(
         color_preview = cv2.resize(bgr, preview.shape[::-1], interpolation=cv2.INTER_AREA)
         best = detect_colored_paper(color_preview)
     if best is None:
+        best = find_faint_outline(preview)
+    if best is None:
         return None
     frame_size = np.array(preview.shape[::-1], dtype=np.float32)
     return best * (np.array([width, height], dtype=np.float32) / frame_size)
@@ -147,14 +149,21 @@ def find_page_outline(
 def has_light_paper_edges(
     preview: NDArray[np.uint8], points: NDArray[np.float32], *, required_edges: int = 4
 ) -> bool:
-    """Compare the paper margin with the adjacent background along each side."""
+    # Look beyond printed rules for the background while staying near the paper margin inside.
+    outside_distance = max(6, round(min(preview.shape) * 0.02))
+    contrasts = paper_edge_contrasts(preview, points, outside_distance)
+    return sum(contrast >= 12 for contrast in contrasts) >= required_edges
+
+
+def paper_edge_contrasts(
+    preview: NDArray[np.uint8], points: NDArray[np.float32], outside_distance: int
+) -> list[float]:
+    """Measure how much lighter the paper margin is than the neighboring background."""
     height, width = preview.shape
     frame_size = np.array([width, height])
     inside_distance = max(3, round(min(preview.shape) * 0.008))
-    # Look beyond printed rules for the background while staying near the paper margin inside.
-    outside_distance = max(6, round(min(preview.shape) * 0.02))
     positions = np.linspace(0.2, 0.8, 9)[:, None]
-    light_edges = 0
+    contrasts = []
     for start, end in zip(points, np.roll(points, -1, axis=0)):
         side = end - start
         # Clockwise corners put the page on the right of each directed edge.
@@ -168,9 +177,8 @@ def has_light_paper_edges(
             continue
         interior = preview[inside[:, 1], inside[:, 0]].astype(np.int16)
         exterior = preview[outside[:, 1], outside[:, 0]]
-        if np.median(interior - exterior) >= 12:
-            light_edges += 1
-    return light_edges >= required_edges
+        contrasts.append(float(np.median(interior - exterior)))
+    return contrasts
 
 
 def order_corners(points: NDArray[np.float32]) -> NDArray[np.float32]:
@@ -255,6 +263,59 @@ def detect_colored_paper(preview: NDArray[np.uint8]) -> NDArray[np.float32] | No
 
     confirmed = [(points, area) for points, area, consistent_edges in regions if consistent_edges]
     return max(confirmed, key=lambda region: region[1])[0] if confirmed else None
+
+
+def find_faint_outline(preview: NDArray[np.uint8]) -> NDArray[np.float32] | None:
+    """Join faint edge segments for a large page photographed nearly straight on."""
+    frame_size = np.array(preview.shape[::-1])
+    short_edge = min(preview.shape)
+    blur_size = max(5, round(short_edge * 0.016) | 1)
+    blurred = cv2.GaussianBlur(preview, (blur_size, blur_size), 0)
+    segments = cv2.HoughLinesP(
+        cv2.Canny(blurred, 6, 20), 1, np.pi / 360,
+        threshold=max(20, round(short_edge * 0.083)),
+        minLineLength=round(short_edge * 0.25), maxLineGap=round(short_edge * 0.036),
+    )
+    if segments is None:
+        return None
+
+    # Use one long, nearly straight segment near each of the four frame edges.
+    sides: dict[int, tuple[float, NDArray[np.float64]]] = {}
+    for segment in segments[:, 0, :]:
+        start, end = segment.reshape(2, 2)
+        span = np.abs(end - start)
+        normal_axis = int(np.argmin(span))
+        tangent_axis = 1 - normal_axis
+        if span[normal_axis] * 8 > span[tangent_axis] or span[tangent_axis] < 0.35 * frame_size[tangent_axis]:
+            continue
+        position = (start[normal_axis] + end[normal_axis]) / (2 * frame_size[normal_axis])
+        if not (0.02 <= position <= 0.18 or 0.82 <= position <= 0.98):
+            continue
+        side = normal_axis if position < 0.5 else normal_axis + 2
+        length = float(np.linalg.norm(span))
+        if side not in sides or length > sides[side][0]:
+            sides[side] = (length, np.cross(np.append(start, 1.0), np.append(end, 1.0)))
+    if len(sides) != 4:
+        return None
+
+    corners = []
+    for side in range(4):
+        point = np.cross(sides[side][1], sides[(side + 1) % 4][1])
+        if point[2] == 0:
+            return None
+        corners.append(point[:2] / point[2])
+    points = np.array(corners, dtype=np.float32)
+    if (
+        not cv2.isContourConvex(points) or cv2.contourArea(points, oriented=True) < 0.54 * preview.size
+        or np.any(points < 3) or np.any(points >= frame_size - 3)
+    ):
+        return None
+
+    # Verify the brightness transition on every side before using extrapolated corners.
+    contrasts = paper_edge_contrasts(preview, points, max(3, round(short_edge * 0.008)))
+    if len(contrasts) != 4 or min(contrasts) < 5 or max(contrasts) < 16:
+        return None
+    return points
 
 
 def straighten(gray: NDArray[np.uint8], corners: NDArray[np.float32]) -> NDArray[np.uint8]:

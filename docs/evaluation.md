@@ -8,10 +8,10 @@ Character error rate (CER) is the total number of insertions, deletions, and sub
 
 | OCR engine | Original CER | Cleaned CER | Pages improved / same / worse |
 | --- | ---: | ---: | ---: |
-| Apple Vision, accurate English | 42.4% | 44.6% | 44 / 3 / 53 |
+| Apple Vision, accurate English | 42.4% | 44.6% | 43 / 4 / 53 |
 | Tesseract 5.5.5, English, PSM 3 | 83.4% | 78.0% | 58 / 5 / 37 |
 
-The reference transcripts contain 27,167 characters after normalization. Cleanup improved Tesseract overall. Apple Vision improved on 44 pages while its aggregate error rose by 2.2 percentage points. Before the reading-order fix, the page-margin check changed 13 scans and moved cleaned CER from 51.2% to 52.4% for Vision and from 77.3% to 78.0% for Tesseract. Keeping a full image can retain printed text that the handwriting reference omits. Both engines still require substantial correction on this set. Use **Read original photo** to compare an alternative reading alongside the editable transcript.
+The reference transcripts contain 27,167 characters after normalization. Cleanup improved Tesseract overall. Apple Vision improved on 43 pages while its aggregate error rose by 2.2 percentage points. Before the reading-order fix, the page-margin check changed 13 scans and moved cleaned CER from 51.2% to 52.4% for Vision and from 77.3% to 78.0% for Tesseract. Keeping a full image can retain printed text that the handwriting reference omits. Rerunning OCR on the one scan affected by the faint-edge crop preserved the rounded rates. Both engines still require substantial correction on this set. Use **Read original photo** to compare an alternative reading alongside the editable transcript.
 
 The benchmark sampled 100 zero-based test rows with `sorted(random.Random(1201).sample(range(16, 172), 100))`. With a manifest containing those photos and reference transcripts, run the following command from the project root.
 
@@ -65,11 +65,12 @@ A crop passes when its polygon has at least 0.85 intersection over union with th
 | --- | --- | --- |
 | Local notebook pilot | 4 of 4 crops and 3 of 3 full frames | Seven photos inspected during development, including the spiral notebook |
 | SmartDoc public sample | 548 of 588 crops | Printed pages from three video sequences with published corner coordinates |
-| Initial GNHK crop sample, replayed | 3 of 4 crops and 20 of 21 full frames | 25 handwriting photos that informed the color and page-margin checks. The previous version kept 17 of 21 full frames. |
+| Initial GNHK crop sample, replayed | 4 of 4 crops and 20 of 21 full frames | 25 handwriting photos that informed the color, page-margin, and faint-edge checks |
 | Second GNHK crop sample, replayed | 3 of 3 crops and 22 of 22 full frames | 25 additional handwriting photos. The previous version kept 20 of 22 full frames. |
 | Third GNHK validation sample | 1 of 1 crops and 24 of 24 full frames | 25 further photos with no overlap with the other crop samples. The previous version passed the crop and kept 20 of 24 full frames. |
+| Fourth GNHK validation sample | 2 of 2 crops and 21 of 23 full frames | The remaining 25 photos from the 100-page sample, labeled before scoring. The faint-edge check produced the same decisions on this subset. |
 
-The SmartDoc count includes repeated frames from the same three sequences. The page-margin check rejected five of the six earlier false crops. One white receipt still needs a manual crop, and one clipped photo still triggers an automatic crop. In the third sample, one label was revised after inspecting the original photo and confirming that a paper corner was outside the image. The original label set and score are saved with the local results. When a crop omits something you want to keep, choose **Adjust crop**, then **Use full frame**. [SmartDoc dataset and license](https://zenodo.org/records/1230218)
+Across the 100 GNHK photos, the detector cropped all 10 labeled full pages and kept the full frame for 87 of 90 photos. The faint-edge check recovered a white receipt with 0.956 overlap and produced the same result on the other 99 photos. In the third sample, one label was revised after inspecting the original photo and confirming that a paper corner was outside the image. The original label set and score are saved with the local results. When a crop omits something you want to keep, choose **Adjust crop**, then **Use full frame**. The SmartDoc count includes repeated frames from the same three sequences. [SmartDoc dataset and license](https://zenodo.org/records/1230218)
 
 Use the crop evaluator with the local labels to reproduce the handwriting result.
 
@@ -77,6 +78,7 @@ Use the crop evaluator with the local labels to reproduce the handwriting result
 .venv/bin/python -m ml.evaluate_crop --split holdout --annotations results/public-benchmark/gnhk-crop-corners.json
 .venv/bin/python -m ml.evaluate_crop --split holdout --annotations results/public-benchmark/gnhk-color-validation-corners.json
 .venv/bin/python -m ml.evaluate_crop --split holdout --annotations results/public-benchmark/gnhk-box-validation-corners.json
+.venv/bin/python -m ml.evaluate_crop --split holdout --annotations results/public-benchmark/gnhk-faint-validation-corners.json
 ```
 
 ## Meaning search

@@ -70,7 +70,8 @@ in the coordinates of the decoded, orientation-corrected photo. Automatic
 cropping looks for page edges first, then checks bright paper regions and tries
 smoothing fine detail around broken edges. It checks the contrast around the
 outline to avoid cropping to printed boxes inside a page. Color contrast can
-recover paper with faint grayscale edges. When the page boundary is uncertain,
+recover paper with faint grayscale edges. For large, straight-on pages, the
+scanner can also join faint edge segments. When the page boundary is uncertain,
 NoteLens keeps the original framing and still applies cleanup.
 
 Use `--rotate 90`, `--rotate 180`, or `--rotate 270` to turn a finished scan

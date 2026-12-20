@@ -29,6 +29,21 @@ class PageDetectionTests(unittest.TestCase):
         self.assertIsNotNone(result)
         self.assertLess(np.max(np.linalg.norm(result - corners, axis=1)), 12)
 
+    def test_crops_light_paper_on_a_similarly_light_background(self):
+        photo = np.full((640, 900), 193, dtype=np.uint8)
+        photo[:, :58] = 159
+        corners = np.array([[47, 63], [852, 65], [860, 582], [43, 580]], dtype=np.int32)
+        cv2.polylines(photo, [corners], True, 158, 5)
+        cv2.fillConvexPoly(photo, corners, 201)
+        for row in range(5):
+            y = 195 + row * 55
+            cv2.line(photo, (125, y), (757, y + 3), 122, 1)
+        cv2.putText(photo, "Study notes", (125, 170), cv2.FONT_HERSHEY_SIMPLEX, 1.4, 36, 2)
+
+        result = detect_page(photo)
+        self.assertIsNotNone(result)
+        self.assertLess(np.max(np.linalg.norm(result - corners, axis=1)), 12)
+
     def test_leaves_a_page_that_extends_out_of_frame(self):
         corners = [[54, 68], [319, 51], [347, 500], [34, 500]]
         self.assertIsNone(detect_page(low_contrast_photo(corners)))
