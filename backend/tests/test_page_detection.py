@@ -119,6 +119,37 @@ class PageDetectionTests(unittest.TestCase):
         self.assertIsNotNone(result)
         self.assertLess(np.max(np.linalg.norm(result - corners * 1.5, axis=1)), 12)
 
+    def test_crops_at_the_spiral_when_the_blank_facing_page_extends_out_of_frame(self):
+        photo = np.full((900, 680), 45, dtype=np.uint8)
+        facing_page = np.array([[0, 218], [145, 208], [138, 845], [0, 839]], dtype=np.int32)
+        corners = np.array([[145, 208], [540, 185], [638, 817], [138, 845]], dtype=np.int32)
+        cv2.fillConvexPoly(photo, facing_page, 200)
+        cv2.fillConvexPoly(photo, corners, 200)
+        for y in range(212, 847, 15):
+            x = 145 - round(7 * (y - 208) / 637)
+            cv2.line(photo, (x - 8, y), (x + 8, y), 110, 1)
+        for y in range(290, 800, 55):
+            cv2.putText(photo, "Study notes", (185, y), cv2.FONT_HERSHEY_SIMPLEX, 0.8, 48, 2)
+
+        for turns in range(4):
+            with self.subTest(turns=turns):
+                detected = detect_page(np.ascontiguousarray(np.rot90(photo, turns)))
+                self.assertIsNotNone(detected)
+                expected = corners
+                width, height = photo.shape[::-1]
+                for _ in range(turns):
+                    expected = np.column_stack([expected[:, 1], width - 1 - expected[:, 0]])
+                    width, height = height, width
+                distances = np.linalg.norm(detected[:, None] - expected, axis=2)
+                self.assertLess(np.max(distances.min(axis=1)), 13)
+
+        for y in range(290, 800, 29):
+            cv2.putText(photo, "Study notes", (5, y), cv2.FONT_HERSHEY_SIMPLEX, 0.65, 48, 2)
+
+        result = scan_page(cv2.cvtColor(photo, cv2.COLOR_GRAY2BGR))
+        self.assertIsNone(result.corners)
+        self.assertIsNotNone(result.suggested_corners)
+
     def test_crops_a_colored_note_with_faint_grayscale_edges(self):
         photo, corners = colored_note_photo()
         self.assertIsNone(detect_page(cv2.cvtColor(photo, cv2.COLOR_BGR2GRAY)))

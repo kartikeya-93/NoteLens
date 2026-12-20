@@ -90,6 +90,8 @@ def choose_page_crop(
     if best is None:
         best = find_faint_outline(preview)
     if best is None:
+        best = find_spiral_page(preview)
+    if best is None:
         return None, None
     frame_size = np.array(preview.shape[::-1], dtype=np.float32)
     original_points = best * (np.array([width, height], dtype=np.float32) / frame_size)
@@ -227,6 +229,35 @@ def has_light_paper_edges(
     outside_distance = max(6, round(min(preview.shape) * 0.02))
     contrasts = paper_edge_contrasts(preview, points, outside_distance)
     return sum(contrast >= 12 for contrast in contrasts) >= required_edges
+
+
+def find_spiral_page(preview: NDArray[np.uint8]) -> NDArray[np.float32] | None:
+    """Find a complete page separated from its facing page by a near-straight binding."""
+    short_edge = min(preview.shape)
+    length = max(5, round(short_edge * 0.028) | 1)
+    outside_distance = max(6, round(short_edge * 0.02))
+    candidates = []
+    for across_axis, shape in enumerate(((1, length), (length, 1))):
+        # Join the gaps between dark spiral loops so the outline closes at the binding.
+        kernel = cv2.getStructuringElement(cv2.MORPH_RECT, shape)
+        joined = cv2.morphologyEx(preview, cv2.MORPH_OPEN, kernel)
+        points = find_page_outline(joined)
+        if points is None or cv2.contourArea(points) <= LARGE_PAGE_FRACTION * preview.size:
+            continue
+        contrasts = paper_edge_contrasts(preview, points, outside_distance)
+        binding = [index for index, contrast in enumerate(contrasts) if contrast < 12]
+        if len(contrasts) != 4 or len(binding) != 1:
+            continue
+        edge = binding[0]
+        delta = np.abs(points[(edge + 1) % 4] - points[edge])
+        if delta[across_axis] > 0.2 * delta[1 - across_axis]:
+            continue
+        joined_contrasts = paper_edge_contrasts(joined, points, outside_distance)
+        if joined_contrasts[edge] >= max(12, contrasts[edge] + 35):
+            candidates.append(points)
+
+    # Multiple possible bindings make a single-page crop ambiguous.
+    return candidates[0] if len(candidates) == 1 else None
 
 
 def paper_edge_contrasts(
