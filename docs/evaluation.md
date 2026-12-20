@@ -1,0 +1,50 @@
+# NoteLens evaluation
+
+## Handwriting recognition
+
+The benchmark uses 100 English handwriting photos from the published GNHK test split. The images and reference transcripts were selected before scoring, without reusing the seven pages in the initial pilot. The references come from the page-level repack of GNHK's word annotations. They omit printed labels and some crossed-out or unreadable text. Mixed layouts and handwritten content that the reference omits can increase measured errors. [GNHK dataset and license](https://github.com/GoodNotes/GNHK-dataset) · [Page-level repack](https://huggingface.co/datasets/radhakrishnadeshpande/gnhk-pagelevel)
+
+Character error rate (CER) is the total number of insertions, deletions, and substitutions divided by the number of reference characters. Whitespace is collapsed, and case and punctuation count. Both engines saw the same images and transcripts.
+
+| OCR engine | Original CER | Cleaned CER | Pages improved / same / worse |
+| --- | ---: | ---: | ---: |
+| Apple Vision, accurate English | 50.7% | 51.2% | 51 / 5 / 44 |
+| Tesseract 5.5.5, English, PSM 3 | 83.4% | 77.3% | 57 / 5 / 38 |
+
+The reference transcripts contain 27,167 characters after normalization. Cleanup improved Tesseract overall. Apple Vision improved on 51 pages while its aggregate error rose by 0.6 percentage points. Both engines still require substantial correction on this set.
+
+The benchmark sampled 100 zero-based test rows with `sorted(random.Random(1201).sample(range(16, 172), 100))`. With a manifest containing those photos and reference transcripts, run the following command from the project root.
+
+```bash
+.venv/bin/python -m ml.evaluate_ocr --manifest results/public-benchmark/gnhk-expanded-manifest.csv --split holdout --engine both
+```
+
+## Automatic cropping
+
+A crop passes when its polygon has at least 0.85 intersection over union with the annotated page. Images with clipped edges or several notes where a single-page crop could discard content are scored on whether NoteLens keeps the full frame.
+
+| Sample | Result | What the sample covers |
+| --- | --- | --- |
+| Local notebook pilot | 4 of 4 crops and 3 of 3 full frames | Seven photos inspected during development, including the spiral notebook |
+| SmartDoc public sample | 548 of 588 crops | Printed pages from three video sequences with published corner coordinates |
+| GNHK photos held aside for evaluation | 1 of 4 crops and 17 of 21 full frames | 25 handwriting photos with visually approximated corner labels |
+
+The SmartDoc count includes repeated frames from the same three sequences. In the GNHK sample, the detector missed three visible sheets and proposed a crop for four tight shots. When a crop omits something you want to keep, choose **Adjust crop**, then **Use full frame**. [SmartDoc dataset and license](https://zenodo.org/records/1230218)
+
+Use the crop evaluator with the local labels to reproduce the handwriting result.
+
+```bash
+.venv/bin/python -m ml.evaluate_crop --split holdout --annotations results/public-benchmark/gnhk-crop-corners.json
+```
+
+## Meaning search
+
+Sixteen synthetic study notes across four subjects were tested with 16 natural-language questions and four exact-phrase controls. Meaning search ranked the expected page first for 17 of 20 queries and within the first three for all 20. The exact-substring search returned the target first for four queries. The benchmark used one labeled target per query and clean reference text.
+
+```bash
+.venv/bin/python -m ml.evaluate_search
+```
+
+## Phone workflow
+
+The flow was tested in Chromium with a phone viewport and a simulated camera feed. It covered the framing, dark-image, and low-detail warnings, capture, automatic crop, OCR correction, save, meaning search, searchable PDF export, and restoring and rotating the full frame while retaining transcript edits. The demo uses a synthetic study page. Physical phone camera behavior remains to be verified. [Watch the recorded workflow](notelens-phone-demo.webm)

@@ -2,14 +2,17 @@
 
 NoteLens turns phone photos of handwritten study notes into clean scans and a searchable study library.
 
-The dataset tools and a local OpenCV scan baseline are ready. The baseline finds
-page edges, corrects perspective, reduces shadows, and enhances ink.
+The local web app includes camera capture, automatic and manual cropping, OCR,
+meaning search, and searchable PDF export. The OpenCV pipeline finds page edges,
+corrects perspective, reduces shadows, and enhances ink.
+
+[Evaluation results](docs/evaluation.md) · [Phone workflow demo](docs/notelens-phone-demo.webm)
 
 ## Stage 1 assumptions
 
 - English text for the first version
 - PWA web app
-- OCR provider remains undecided
+- Local OCR with Apple Vision on macOS or Tesseract where installed
 - Equations are out of scope
 
 ## Dataset layout
@@ -64,9 +67,9 @@ Replace `page-001.jpg` with a photo of your own. The scanner accepts JPEG, PNG,
 HEIC, and WebP. It supports EXIF orientation for JPEG and container rotation
 for HEIC. The command saves a grayscale PNG and prints the inferred corners
 in the coordinates of the decoded, orientation-corrected photo. Automatic
-cropping looks for page edges first, then tries to identify the paper by
-brightness if the outline is broken. When neither finds a reliable page
-boundary, NoteLens keeps the original framing and still applies cleanup.
+cropping looks for page edges first, then checks bright paper regions and tries
+smoothing fine detail around broken edges. If it finds no reliable page boundary,
+NoteLens keeps the original framing and still applies cleanup.
 
 Use `--rotate 90`, `--rotate 180`, or `--rotate 270` to turn a finished scan
 clockwise. To straighten a page manually, supply its four corners as pixel
@@ -103,8 +106,9 @@ optional subject. Each page takes its title from the filename. Select
 importer shows which photos were saved and lets you retry failed files.
 
 **Use camera** opens a live preview on localhost or over HTTPS when camera
-access is available. It checks for low light and low detail while you frame
-the page. Other browsers can use their built-in camera picker when supported.
+access is available. It checks for low light, low detail, and pages that may
+extend out of the frame. Other browsers can use their built-in camera picker
+when supported.
 
 On localhost or an HTTPS deployment, supporting browsers can install NoteLens
 as a standalone app. Use **Install NoteLens** if shown, or your browser's
@@ -113,9 +117,10 @@ library access still require the NoteLens server. The browser caches only
 the interface files.
 
 Use **Adjust crop** to move the four page corners with a pointer or the arrow
-keys, then click **Apply crop**. For formats the browser can't preview, such as
-HEIC on some browsers, NoteLens generates a preview locally on the server.
-Any transcript edits stay in place. Save again to update an existing library entry.
+keys, then click **Apply crop**. Choose **Use full frame** to restore the entire
+photo while keeping cleanup and rotation. For formats the browser can't preview,
+such as HEIC on some browsers, NoteLens generates a preview locally on the server.
+Transcript edits stay in place. Save again to update an existing library entry.
 Use **Rotate right** to turn the cleaned scan by 90 degrees while keeping its
 crop and transcript. The rotation is included in downloads and library saves.
 
@@ -214,7 +219,8 @@ engines installed to compare them on the same pages. The report includes both
 readings and their character error rates. The
 score divides the total character edits by the total number of reference
 characters after collapsing whitespace. Case and punctuation count.
-Pass `--split holdout` to score only the pages assigned to that split.
+Pass `--split holdout` to score only the pages assigned to that split, or
+`--manifest path/to/samples.csv` to use a separate sample list.
 
 ## Measure automatic cropping
 
@@ -239,19 +245,5 @@ intersection-over-union of at least 0.85. The report counts full-frame results
 separately and includes the per-page overlap. Use `--split holdout` once you
 have labeled photos that were kept aside during tuning.
 
-### Local pilot
-
-The detector passed all three expected crops at the 0.85 overlap threshold.
-Their mean overlap was 0.938 against approximate hand-labeled corners. It
-kept the full frame for the two-page spread and the clipped page. These five
-photos informed development and are separate from a future holdout set.
-
-| OCR engine | Original character error | Cleaned character error |
-| --- | ---: | ---: |
-| Apple Vision | 20.6% | 21.1% |
-| Tesseract 5.5.5, English, PSM 3 | 68.6% | 55.7% |
-
-The OCR result uses one verified handwritten transcript. A separate retrieval
-check used sample notes to confirm that meaning search can return a relevant
-page without an exact phrase match. Neither pilot establishes performance
-across a full dataset.
+See the [evaluation results](docs/evaluation.md) for the OCR, crop, and retrieval
+measurements and their sample sizes.
