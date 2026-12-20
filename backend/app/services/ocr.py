@@ -61,13 +61,78 @@ def reading_order(fragments: list[dict]) -> str:
     )
 
 
+def column_band(fragments: list[dict], page_width: float) -> tuple[float, float] | None:
+    """Find the vertical extent of a block with several aligned text lines."""
+    body = [
+        item for item in fragments if item["width"] >= 0.12 * page_width
+        and sum(character.isalnum() for character in item["text"]) >= 7
+    ]
+    if len(body) < 5:
+        return None
+    starts = sorted(item["x"] for item in body)
+    if not any(starts[i + 2] - starts[i] <= 0.05 * page_width for i in range(len(starts) - 2)):
+        return None
+    centers = [item["y"] for item in body]
+    return min(centers), max(centers)
+
+
+def layout_reading_order(fragments: list[dict]) -> str:
+    """Read two aligned, overlapping columns separately when a gutter is clear."""
+    if len(fragments) < 10:
+        return reading_order(fragments)
+    left_edge = min(item["x"] for item in fragments)
+    page_width = max(item["x"] + item["width"] for item in fragments) - left_edge
+    # Wide titles and footers may span the gutter. Check their positions before accepting it.
+    intervals = sorted(
+        (item["x"], item["x"] + item["width"]) for item in fragments
+        if item["width"] < 0.65 * page_width
+    )
+    if not intervals:
+        return reading_order(fragments)
+    gaps = []
+    right_edge = intervals[0][1]
+    for start, end in intervals[1:]:
+        gap = start - right_edge
+        midpoint = right_edge + gap / 2
+        if (
+            gap >= 0.018 * page_width
+            and left_edge + 0.32 * page_width <= midpoint <= left_edge + 0.68 * page_width
+        ):
+            gaps.append((gap, midpoint))
+        right_edge = max(right_edge, end)
+
+    for _, midpoint in sorted(gaps, reverse=True):
+        left = [item for item in fragments if item["x"] + item["width"] <= midpoint]
+        right = [item for item in fragments if item["x"] >= midpoint]
+        left_band, right_band = column_band(left, page_width), column_band(right, page_width)
+        if left_band is None or right_band is None:
+            continue
+        left_low, left_high = left_band
+        right_low, right_high = right_band
+        overlap = min(left_high, right_high) - max(left_low, right_low)
+        shorter_band = min(left_high - left_low, right_high - right_low)
+        if overlap < max(0.18, 0.55 * shorter_band):
+            continue
+
+        spanning = [item for item in fragments if item["x"] < midpoint < item["x"] + item["width"]]
+        top = max(item["y"] for item in left + right)
+        bottom = min(item["y"] for item in left + right)
+        if any(bottom <= item["y"] <= top for item in spanning):
+            continue
+        heading = [item for item in spanning if item["y"] > top]
+        footer = [item for item in spanning if item["y"] < bottom]
+        return "\n".join(reading_order(group) for group in (heading, left, right, footer) if group)
+
+    return reading_order(fragments)
+
+
 class VisionOCR:
     def __init__(self, work: Path):
         self.binary = work / "vision_ocr"
         self.compile_lock = Lock()
 
     def recognize(self, *images: Path) -> list[str]:
-        return [reading_order(orient_text_fragments(fragments)) for fragments in self.recognize_fragments(*images)]
+        return [layout_reading_order(orient_text_fragments(fragments)) for fragments in self.recognize_fragments(*images)]
 
     def recognize_fragments(self, *images: Path) -> list[list[dict]]:
         if sys.platform != "darwin":

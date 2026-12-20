@@ -1,6 +1,6 @@
 import unittest
 
-from backend.app.services.ocr import orient_text_fragments, reading_order
+from backend.app.services.ocr import layout_reading_order, orient_text_fragments, reading_order
 
 
 class ReadingOrientationTests(unittest.TestCase):
@@ -28,3 +28,28 @@ class ReadingOrientationTests(unittest.TestCase):
              "width": 0.5, "readingRotation": 180},
         ]
         self.assertEqual(orient_text_fragments(fragments), fragments)
+
+
+class ReadingLayoutTests(unittest.TestCase):
+    def setUp(self):
+        self.left = [f"First column line {index}" for index in range(6)]
+        self.right = [f"Second column line {index}" for index in range(6)]
+        self.fragments = [
+            {"text": text, "x": x, "y": 0.80 - index * 0.10, "width": 0.30, "height": 0.02}
+            for column, x in ((self.left, 0.10), (self.right, 0.55))
+            for index, text in enumerate(column)
+        ]
+
+    def test_reads_both_columns_between_the_heading_and_footer(self):
+        self.fragments.extend([
+            {"text": "Notes on this topic", "x": 0.10, "y": 0.93, "width": 0.75, "height": 0.02},
+            {"text": "End of these notes", "x": 0.10, "y": 0.15, "width": 0.75, "height": 0.02},
+        ])
+        expected = "\n".join(["Notes on this topic", *self.left, *self.right, "End of these notes"])
+        self.assertEqual(layout_reading_order(self.fragments), expected)
+
+    def test_keeps_row_order_when_a_line_crosses_the_gutter(self):
+        self.fragments.append(
+            {"text": "One long line of notes", "x": 0.10, "y": 0.55, "width": 0.75, "height": 0.02},
+        )
+        self.assertEqual(layout_reading_order(self.fragments), reading_order(self.fragments))

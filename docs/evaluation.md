@@ -8,10 +8,10 @@ Character error rate (CER) is the total number of insertions, deletions, and sub
 
 | OCR engine | Original CER | Cleaned CER | Pages improved / same / worse |
 | --- | ---: | ---: | ---: |
-| Apple Vision, accurate English | 42.4% | 44.6% | 43 / 4 / 53 |
+| Apple Vision, accurate English | 40.9% | 42.7% | 44 / 5 / 51 |
 | Tesseract 5.5.5, English, PSM 3 | 83.4% | 78.0% | 58 / 5 / 37 |
 
-The reference transcripts contain 27,167 characters after normalization. Cleanup improved Tesseract overall. Apple Vision improved on 43 pages while its aggregate error rose by 2.2 percentage points. Before the reading-order fix, the page-margin check changed 13 scans and moved cleaned CER from 51.2% to 52.4% for Vision and from 77.3% to 78.0% for Tesseract. Keeping a full image can retain printed text that the handwriting reference omits. Rerunning OCR on the one scan affected by the faint-edge crop preserved the rounded rates. Both engines still require substantial correction on this set. Use **Read original photo** to compare an alternative reading alongside the editable transcript.
+The reference transcripts contain 27,167 characters after normalization. Cleanup improved Tesseract overall. Apple Vision improved on 44 pages while its aggregate error rose by 1.8 percentage points. Before the reading-order fixes, the page-margin check changed 13 scans and moved cleaned CER from 51.2% to 52.4% for Vision and from 77.3% to 78.0% for Tesseract. Keeping a full image can retain printed text that the handwriting reference omits. Both engines still require substantial correction on this set. Use **Read original photo** to compare an alternative reading alongside the editable transcript.
 
 The benchmark sampled 100 zero-based test rows with `sorted(random.Random(1201).sample(range(16, 172), 100))`. With a manifest containing those photos and reference transcripts, run the following command from the project root.
 
@@ -31,6 +31,10 @@ The test covered four quarter-turn orientations through the app's OCR endpoint a
 | Full 100-photo benchmark | 50.6% → 42.4% | 52.4% → 44.6% |
 
 On the full set, ordering improved 17 original photos and 15 cleaned scans. Two pages each had higher error in both versions of the image. On the validation subset, three pages improved and the other 25 scored the same for both versions.
+
+### Two-column reading order
+
+With two aligned text blocks and a clear central gap, NoteLens reads down the left column and then the right. A shared title or footer stays in place. On the same 100 photos, this changed the normalized text on two pages in both the original and cleaned images. Both improved. Cleaned CER fell from 44.6% to 42.7%, and original CER fell from 42.4% to 40.9%, using identical Apple Vision line detections for each comparison. The dense two-column page fell from 619 to 241 character edits after cleanup. The OCR endpoint also passed a generated page with two columns, a shared title, and a footer.
 
 ### TrOCR handwriting pilot
 
