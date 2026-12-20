@@ -47,7 +47,7 @@ importFiles.addEventListener("change", () => {
     result.textContent = "Ready";
     row.append(name, result);
     const title = photo.name.replace(/\.[^.]+$/, "").trim().slice(0, 160) || "Untitled scan";
-    return { id: crypto.randomUUID(), photo, title, row, result, state: "pending" };
+    return { id: createPageId(), photo, title, row, result, state: "pending" };
   });
   importQueue.replaceChildren(...importJobs.map((job) => job.row));
   importQueue.hidden = importJobs.length === 0;
