@@ -21,6 +21,7 @@ const originalReadingText = document.querySelector("#original-reading-text");
 const useOriginalReading = document.querySelector("#use-original-reading");
 const downloadText = document.querySelector("#download-text");
 const savePage = document.querySelector("#save-page");
+const saveShortcut = document.querySelector("#save-shortcut");
 const pageTitle = document.querySelector("#page-title");
 const pageSubject = document.querySelector("#page-subject");
 const pageTags = document.querySelector("#page-tags");
@@ -103,6 +104,7 @@ function clearScan() {
   restoreFullFrame.disabled = false;
   pageId = null;
   savePage.hidden = true;
+  saveShortcut.hidden = true;
   pageSubject.value = "";
   pageTags.value = "";
   savePage.querySelector("button").disabled = false;
@@ -270,6 +272,8 @@ form.addEventListener("submit", async (event) => {
       }
     }
     savePage.hidden = false;
+    saveShortcut.textContent = priorPage ? "Update saved page" : "Save to library";
+    saveShortcut.hidden = false;
     if (suggestedCorners) showStatus(status, "Full photo kept. Review the crop to include all your writing.");
     else if (scanCorners) showStatus(status, "Page cropped and straightened.");
     else showStatus(status, "Full frame cleaned. Use Adjust crop to choose page corners.");

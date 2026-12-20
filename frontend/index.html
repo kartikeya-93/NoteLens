@@ -75,6 +75,7 @@
               <button class="read-text" id="rotate-scan" type="button" hidden>Rotate right</button>
               <button class="read-text" id="read-text" type="button" hidden>Read text</button>
               <a class="download" id="download" download hidden>Download PNG</a>
+              <a class="download" id="save-shortcut" href="#save-page" hidden>Save to library</a>
             </div>
           </header>
           <div class="preview">
@@ -107,7 +108,7 @@
         </div>
       </section>
 
-      <form class="library-controls" id="save-page" hidden>
+      <form class="library-controls" id="save-page" tabindex="-1" hidden>
         <label for="page-title">Page title</label>
         <input id="page-title" name="title" maxlength="160" required>
         <label for="page-subject">Subject</label>
