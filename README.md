@@ -145,6 +145,12 @@ order and fits each scan to an A4 page with portrait or landscape orientation.
 To choose your own order, check pages in the library, move them up or down in
 **PDF selection**, and click **Download selected PDF**. The selection stays in
 place while you change the library search or subject filter.
+Check **Include searchable transcript text in PDFs** to embed each saved
+transcript as an invisible text layer for PDF search and copy. Text selection
+follows the transcript's reading order and uses approximate positions across
+the scan. The PDF uses [DejaVu Sans](https://dejavu-fonts.github.io/) for this
+layer and substitutes a replacement character when it cannot encode a
+character. The full transcript remains available in your library.
 
 **Download library backup** saves a snapshot of all library entries, including
 their images and transcripts. To open a backup as a separate library, point

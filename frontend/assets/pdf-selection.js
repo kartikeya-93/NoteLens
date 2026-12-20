@@ -2,7 +2,25 @@ const pdfSelectionPanel = document.querySelector("#pdf-selection");
 const pdfPageOrder = document.querySelector("#pdf-page-order");
 const downloadSelection = document.querySelector("#download-selection");
 const pdfSelectionStatus = document.querySelector("#pdf-selection-status");
+const pdfIncludeText = document.querySelector("#pdf-include-text");
 let selectedPdfPages = [];
+
+function pdfDownloadUrl(path) {
+  const url = new URL(path, window.location.origin);
+  if (pdfIncludeText.checked) url.searchParams.set("include_text", "true");
+  return url.pathname + url.search;
+}
+
+function setPdfDownload(link, path) {
+  link.dataset.pdfDownload = path;
+  link.href = pdfDownloadUrl(path);
+}
+
+pdfIncludeText.addEventListener("change", () => {
+  for (const link of document.querySelectorAll("[data-pdf-download]")) {
+    setPdfDownload(link, link.dataset.pdfDownload);
+  }
+});
 
 function pdfPageSelector(page) {
   const checkbox = document.createElement("input");
@@ -80,7 +98,7 @@ downloadSelection.addEventListener("click", async () => {
   downloadSelection.disabled = true;
   showStatus(pdfSelectionStatus, "Preparing PDF…");
   try {
-    const response = await fetch("/library/selection.pdf", {
+    const response = await fetch(pdfDownloadUrl("/library/selection.pdf"), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(selectedPdfPages.map((page) => page.id)),

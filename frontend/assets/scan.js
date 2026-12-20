@@ -470,7 +470,7 @@ async function refreshLibrary(expandedId) {
     if (activeSearch !== controller) return;
     subjectOptions.replaceChildren(...subjects.map((name) => new Option(name, name)));
     libraryPages.replaceChildren();
-    exportLibrary.href = `/library.pdf?${params}`;
+    setPdfDownload(exportLibrary, `/library.pdf?${params}`);
     exportLibrary.hidden = pages.length === 0;
 
     for (const page of pages) {
@@ -490,7 +490,7 @@ async function refreshLibrary(expandedId) {
       link.textContent = "Open scan PNG";
       const pdf = document.createElement("a");
       pdf.className = "download";
-      pdf.href = `/pages/${page.id}/pdf`;
+      setPdfDownload(pdf, `/pages/${page.id}/pdf`);
       pdf.setAttribute("download", "");
       pdf.textContent = "Download PDF";
       const exports = document.createElement("div");

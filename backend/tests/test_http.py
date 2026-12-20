@@ -7,6 +7,7 @@ from uuid import uuid4
 
 import httpx
 from PIL import Image, ImageDraw
+from pypdf import PdfReader
 
 from backend.app.main import app
 from backend.app.services.library import Library
@@ -64,7 +65,7 @@ class HttpTests(unittest.IsolatedAsyncioTestCase):
         page_id = uuid4()
         path = f"/pages/{page_id}"
         saved = await self.http.put(
-            path, data={"title": "Lecture", "subject": "Math", "transcript": "Edges connect vertices."},
+            path, data={"title": "Lecture", "subject": "Math", "transcript": "Edges connect vertices. Café Δ ℝ"},
             files={"scan": ("scan.png", scan.content, "image/png"),
                    "original": ("original.png", self.original, "image/png")},
         )
@@ -90,6 +91,10 @@ class HttpTests(unittest.IsolatedAsyncioTestCase):
         pdf = await self.http.get("/library.pdf", params={"subject": "Math"})
         self.assertEqual(pdf.headers["content-type"], "application/pdf")
         self.assertTrue(pdf.content.startswith(b"%PDF"))
+        self.assertEqual(PdfReader(BytesIO(pdf.content)).pages[0].extract_text(), "")
+        searchable = await self.http.get(f"{path}/pdf", params={"include_text": True})
+        self.assertEqual(searchable.status_code, 200)
+        self.assertIn("Edges connect vertices. Café Δ ℝ", PdfReader(BytesIO(searchable.content)).pages[0].extract_text())
         picked = await self.http.post("/library/selection.pdf", json=[str(page_id)])
         self.assertEqual(picked.status_code, 200)
         self.assertTrue(picked.content.startswith(b"%PDF"))

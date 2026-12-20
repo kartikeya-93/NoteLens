@@ -78,20 +78,22 @@ class Library:
             for row in self._matching_rows("id, title, subject, transcript, original_format, updated_at", query, subject)
         ]
 
-    def matching_images(self, query: str, subject: str) -> Generator[bytes, None, None]:
-        for row in self._matching_rows("png", query, subject):
-            yield row["png"]
+    def matching_pdf_pages(self, query: str, subject: str) -> Generator[tuple[bytes, str], None, None]:
+        for row in self._matching_rows("png, transcript", query, subject):
+            yield row["png"], row["transcript"]
 
-    def ordered_images(self, page_ids: list[str], *, require_all: bool = False) -> Generator[bytes, None, None]:
+    def ordered_pdf_pages(
+        self, page_ids: list[str], *, require_all: bool = False,
+    ) -> Generator[tuple[bytes, str], None, None]:
         with closing(sqlite3.connect(self.path)) as connection:
             connection.execute("BEGIN")
             for page_id in page_ids:
-                row = connection.execute("SELECT png FROM pages WHERE id=?", (page_id,)).fetchone()
+                row = connection.execute("SELECT png, transcript FROM pages WHERE id=?", (page_id,)).fetchone()
                 if row is None:
                     if require_all:
                         raise KeyError(page_id)
                     continue
-                yield row[0]
+                yield row
 
     def _matching_rows(self, columns: str, query: str, subject: str) -> Generator[sqlite3.Row, None, None]:
         with closing(sqlite3.connect(self.path)) as connection:

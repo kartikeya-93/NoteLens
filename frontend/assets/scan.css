@@ -383,6 +383,14 @@ h2 {
   overflow: hidden;
 }
 
+.pdf-options {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin-top: 0.75rem;
+  font-size: 0.88rem;
+}
+
 .pdf-selection h3 {
   margin: 0;
   font-size: 0.95rem;

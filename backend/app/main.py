@@ -327,21 +327,25 @@ def pdf_attachment(pdf: bytes | None, filename: str) -> Response:
 
 
 @app.get("/pages/{page_id}/pdf")
-def page_pdf(request: Request, page_id: UUID) -> Response:
-    image = request.app.state.library.image(page_id)
-    if image is None:
+def page_pdf(request: Request, page_id: UUID, include_text: bool = False) -> Response:
+    library = request.app.state.library
+    with closing(library.ordered_pdf_pages([str(page_id)])) as scans:
+        pdf = export_scans(scans, include_text=include_text)
+    if pdf is None:
         raise HTTPException(404, "Page not found.")
-    return pdf_attachment(export_scans([image]), "notelens-page.pdf")
+    return pdf_attachment(pdf, "notelens-page.pdf")
 
 
 @app.post("/library/selection.pdf")
-def selected_pages_pdf(request: Request, page_ids: Annotated[list[UUID], Body(min_length=1)]) -> Response:
+def selected_pages_pdf(
+    request: Request, page_ids: Annotated[list[UUID], Body(min_length=1)], include_text: bool = False,
+) -> Response:
     if len(set(page_ids)) != len(page_ids):
         raise HTTPException(422, "Select each page once.")
     library = request.app.state.library
     try:
-        with closing(library.ordered_images([str(page_id) for page_id in page_ids], require_all=True)) as scans:
-            return pdf_attachment(export_scans(scans), "notelens-selection.pdf")
+        with closing(library.ordered_pdf_pages([str(page_id) for page_id in page_ids], require_all=True)) as scans:
+            return pdf_attachment(export_scans(scans, include_text=include_text), "notelens-selection.pdf")
     except KeyError as error:
         raise HTTPException(404, "A selected page was removed. Refresh your selection and try again.") from error
 
@@ -349,12 +353,13 @@ def selected_pages_pdf(request: Request, page_ids: Annotated[list[UUID], Body(mi
 @app.get("/library.pdf")
 def library_pdf(
     request: Request, q: str = "", subject: str = "", mode: Literal["keyword", "meaning"] = "keyword",
+    include_text: bool = False,
 ) -> Response:
     library = request.app.state.library
     if mode == "meaning" and q.strip():
         pages = list_pages(request, q, subject, mode)
-        images = library.ordered_images([page["id"] for page in pages])
+        images = library.ordered_pdf_pages([page["id"] for page in pages])
     else:
-        images = library.matching_images(q.strip(), subject.strip())
+        images = library.matching_pdf_pages(q.strip(), subject.strip())
     with closing(images) as scans:
-        return pdf_attachment(export_scans(scans), "notelens-library.pdf")
+        return pdf_attachment(export_scans(scans, include_text=include_text), "notelens-library.pdf")
