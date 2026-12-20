@@ -1,6 +1,6 @@
 import unittest
 
-from backend.app.services.ocr import layout_reading_order, orient_text_fragments, reading_order
+from backend.app.services.ocr import layout_reading_order, orient_text_fragments, prefer_reading, reading_order
 
 
 class ReadingOrientationTests(unittest.TestCase):
@@ -53,3 +53,21 @@ class ReadingLayoutTests(unittest.TestCase):
             {"text": "One long line of notes", "x": 0.10, "y": 0.55, "width": 0.75, "height": 0.02},
         )
         self.assertEqual(layout_reading_order(self.fragments), reading_order(self.fragments))
+
+    def test_keeps_overlapping_horizontal_spans_on_separate_rows(self):
+        fragments = [
+            {"text": "first row", "x": 0.33, "y": 0.80, "width": 0.42, "height": 0.045},
+            {"text": "second row", "x": 0.10, "y": 0.778, "width": 0.42, "height": 0.045},
+            {"text": "continued", "x": 0.60, "y": 0.772, "width": 0.26, "height": 0.029},
+        ]
+        self.assertEqual(reading_order(fragments), "first row\nsecond row continued")
+
+
+class ReadingComparisonTests(unittest.TestCase):
+    def test_prefers_the_raw_crop_when_its_confident_text_coverage_is_close(self):
+        cleaned = [{"text": "loop", "confidence": 1.0}]
+        original = [{"text": "Loop", "confidence": 0.96}]
+
+        self.assertIs(prefer_reading(cleaned, original, cropped=True), original)
+        self.assertIs(prefer_reading(cleaned, original, cropped=False), cleaned)
+        self.assertIs(prefer_reading(cleaned, [], cropped=True), cleaned)

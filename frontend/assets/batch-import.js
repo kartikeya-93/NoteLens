@@ -86,8 +86,8 @@ async function importPhoto(job, subject, tags, shouldRead) {
 
   if (shouldRead) {
     showStatus(job.result, "Reading text…");
-    const ocrBody = new FormData();
-    ocrBody.append("scan", scanFile);
+    const corners = JSON.parse(headers.get("X-Page-Corners") || "null");
+    const ocrBody = handwritingBody(job.photo, corners);
     try {
       const response = await upload("/ocr", ocrBody, undefined, "Text recognition failed.");
       const { text } = await response.json();

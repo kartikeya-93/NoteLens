@@ -13,6 +13,7 @@ from PIL import Image, ImageDraw, ImageOps
 from pypdf import PdfReader
 
 from backend.app.main import app
+from backend.app.pipeline.scan import clean_page
 from backend.app.services.library import Library
 
 
@@ -116,6 +117,40 @@ class HttpTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(ambiguous.status_code, 422)
         self.assertEqual(missing.status_code, 422)
         self.assertEqual(ocr.call_count, 3)
+
+    async def test_ocr_comparison_reads_the_same_rotated_crop_in_both_views(self):
+        scan = await self.scan(rotation="90")
+        corners = scan.headers["X-Page-Corners"]
+        source = {"photo": ("photo.png", self.original, "image/png")}
+        fields = {"rotation": "90", "corners": corners}
+        original_views = []
+
+        def recognize(path):
+            with Image.open(path) as image:
+                original_views.append(np.asarray(image).copy())
+            return ["Graph theory"]
+
+        comparisons = []
+
+        def compare(cleaned, original, *, cropped):
+            with Image.open(cleaned) as scan_image, Image.open(original) as original_image:
+                comparisons.append((np.asarray(scan_image).copy(), np.asarray(original_image).copy(), cropped))
+            return "Graph theory"
+
+        with patch.object(app.state.ocr, "recognize", side_effect=recognize):
+            await self.http.post("/ocr", data=fields, files=source)
+        with patch.object(app.state.ocr, "recognize_handwriting", side_effect=compare):
+            compared = await self.http.post("/ocr", data={**fields, "compare": "true"}, files=source)
+            invalid = await self.http.post(
+                "/ocr", data={"compare": "true"}, files={"scan": ("scan.png", scan.content, "image/png")},
+            )
+
+        self.assertEqual(compared.json(), {"text": "Graph theory"})
+        self.assertEqual(invalid.status_code, 422)
+        cleaned, raw, cropped = comparisons[0]
+        self.assertTrue(cropped)
+        np.testing.assert_array_equal(raw, original_views[0])
+        np.testing.assert_array_equal(cleaned, np.rot90(clean_page(np.rot90(raw)), -1))
 
     async def test_library_keeps_images_and_can_export_and_back_up(self):
         scan = await self.scan()

@@ -4,6 +4,7 @@ from collections import Counter
 import json
 import os
 from pathlib import Path
+from statistics import median
 import subprocess
 import sys
 from threading import Lock
@@ -47,18 +48,30 @@ def orient_text_fragments(fragments: list[dict]) -> list[dict]:
 def reading_order(fragments: list[dict]) -> str:
     lines = []
     for fragment in sorted(fragments, key=lambda item: -item["y"]):
-        if lines:
-            anchor = lines[-1][0]
-            tolerance = 0.75 * max(anchor["height"], fragment["height"])
-            if abs(fragment["y"] - anchor["y"]) <= tolerance:
-                lines[-1].append(fragment)
+        for line in reversed(lines[-2:]):
+            center = median(item["y"] for item in line)
+            height = median(item["height"] for item in line)
+            if abs(fragment["y"] - center) > 0.65 * max(height, fragment["height"]):
                 continue
-        lines.append([fragment])
+            # Words in separate rows can share a horizontal span, even when their boxes touch vertically.
+            if any(
+                horizontal_overlap(fragment, item) > 0.2 * min(fragment["width"], item["width"])
+                for item in line
+            ):
+                continue
+            line.append(fragment)
+            break
+        else:
+            lines.append([fragment])
 
     return "\n".join(
         " ".join(item["text"] for item in sorted(line, key=lambda item: item["x"]))
         for line in lines
     )
+
+
+def horizontal_overlap(first: dict, second: dict) -> float:
+    return min(first["x"] + first["width"], second["x"] + second["width"]) - max(first["x"], second["x"])
 
 
 def column_band(fragments: list[dict], page_width: float) -> tuple[float, float] | None:
@@ -126,6 +139,22 @@ def layout_reading_order(fragments: list[dict]) -> str:
     return reading_order(fragments)
 
 
+def text_support(fragments: list[dict]) -> float:
+    return sum(
+        fragment["confidence"] ** 2 * sum(character.isalnum() for character in fragment["text"])
+        for fragment in fragments
+    )
+
+
+def prefer_reading(cleaned: list[dict], original: list[dict], *, cropped: bool) -> list[dict]:
+    """Prefer intact ink when the original covers nearly as much confident text."""
+    original_support = text_support(original)
+    minimum_ratio = 0.90 if cropped else 0.95
+    if original_support > 0 and original_support >= minimum_ratio * text_support(cleaned):
+        return original
+    return cleaned
+
+
 class VisionOCR:
     def __init__(self, work: Path):
         self.binary = work / "vision_ocr"
@@ -133,6 +162,15 @@ class VisionOCR:
 
     def recognize(self, *images: Path) -> list[str]:
         return [layout_reading_order(orient_text_fragments(fragments)) for fragments in self.recognize_fragments(*images)]
+
+    def recognize_handwriting(self, cleaned: Path, original: Path, *, cropped: bool) -> str:
+        try:
+            cleaned_fragments, original_fragments = self.recognize_fragments(cleaned, original)
+        except subprocess.CalledProcessError:
+            text, = self.recognize(cleaned)
+            return text
+        selected = prefer_reading(cleaned_fragments, original_fragments, cropped=cropped)
+        return layout_reading_order(orient_text_fragments(selected))
 
     def recognize_fragments(self, *images: Path) -> list[list[dict]]:
         if sys.platform != "darwin":
@@ -155,6 +193,11 @@ class VisionOCR:
 
 
 class TesseractOCR:
+    def recognize_handwriting(self, cleaned: Path, original: Path, *, cropped: bool) -> str:
+        # Cleanup lowers Tesseract's error on the handwriting benchmark.
+        text, = self.recognize(cleaned)
+        return text
+
     def recognize(self, *images: Path) -> list[str]:
         binary = os.environ.get("NOTELENS_TESSERACT_CMD", "tesseract")
         output = []

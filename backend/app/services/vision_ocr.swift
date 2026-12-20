@@ -4,6 +4,7 @@ import Vision
 
 struct Fragment: Encodable {
     let text: String
+    let confidence: Float
     let x: Double
     let y: Double
     let height: Double
@@ -53,7 +54,8 @@ func recognize(_ url: URL) throws -> [Fragment] {
         guard let candidate = observation.topCandidates(1).first else { return nil }
         let box = observation.boundingBox
         return Fragment(
-            text: candidate.string, x: box.minX, y: box.midY, height: box.height, width: box.width,
+            text: candidate.string, confidence: candidate.confidence,
+            x: box.minX, y: box.midY, height: box.height, width: box.width,
             readingRotation: readingRotation(candidate, width: swapsAxes ? height : width,
                                              height: swapsAxes ? width : height)
         )

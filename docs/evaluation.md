@@ -19,6 +19,36 @@ The benchmark sampled 100 zero-based test rows with `sorted(random.Random(1201).
 .venv/bin/python -m ml.evaluate_ocr --manifest results/public-benchmark/gnhk-expanded-manifest.csv --split holdout --engine both
 ```
 
+### Same-crop OCR comparison and line order
+
+The updated reader keeps OCR fragments on separate rows when they occupy the
+same horizontal space. It also compares the cleaned image with the same crop
+before cleanup. Apple Vision prefers the uncleaned crop when it retains at
+least 90% of the cleaned reading's confidence-weighted alphanumeric coverage.
+For full-frame photos the threshold is 95%. These rules were chosen on 60 of
+the 100 existing benchmark pages. The remaining 40 pages were reserved for
+this change's validation, with 10,793 reference characters in total.
+
+| Apple Vision on the 40 reserved pages | Character edits | CER |
+| --- | ---: | ---: |
+| Cleaned scan with the previous reading order (`d5190db`) | 4,575 | 42.39% |
+| Cleaned scan with revised line order | 3,269 | 30.29% |
+| Revised line order and automatic input comparison | 3,266 | 30.26% |
+
+The final change improved 28 pages, left two at the same error count, and made
+10 worse. Reading order accounted for most of the gain. The full original
+alone scored 29.70% on this set. Only four photos had detected crops, so the
+crop-only scores are a small sample. On one local handwritten programming
+page, using the full original also picked up text from the desk. The default
+comparison uses the chosen page area, and the alternate readings remain
+available alongside the editable draft.
+
+To recreate the split, shuffle the 100-row expanded manifest in its original
+order with `random.Random(8064).shuffle(rows)` and use rows 61 through 100 as a
+separate manifest. Run `ml.evaluate_ocr` with that manifest, `--engine vision`,
+and `--compare-inputs`. Run the same reserved set at `d5190db` for the
+cleaned-only baseline.
+
 ### Reading order on rotated handwriting
 
 Apple Vision supplies coordinates for the first and last words of a recognized line. NoteLens uses those positions to infer the dominant reading direction, then sorts the transcript in that orientation when the lines agree. Both sides of the benchmark used the same recognition results so the comparison isolates line ordering. [Apple Vision text coordinates](https://developer.apple.com/documentation/vision/vnrecognizedtext/boundingbox(for:))

@@ -141,6 +141,12 @@ function clearScan() {
   showStatus(originalOcrStatus, "");
 }
 
+function usesPageCrop(corners) {
+  return corners?.some((point, index) => (
+    point[0] !== fullFrameCorners[index][0] || point[1] !== fullFrameCorners[index][1]
+  )) ?? false;
+}
+
 function displayScan(png, headers) {
   scanImage = png;
   scanCorners = JSON.parse(headers.get("X-Page-Corners") || "null");
@@ -153,9 +159,7 @@ function displayScan(png, headers) {
   download.href = scanUrl;
   adjustCrop.hidden = original.hidden;
   adjustCrop.textContent = suggestedCorners ? "Review crop" : "Adjust crop";
-  restoreFullFrame.hidden = !scanCorners || scanCorners.every(
-    (point, index) => point[0] === fullFrameCorners[index][0] && point[1] === fullFrameCorners[index][1],
-  );
+  restoreFullFrame.hidden = !usesPageCrop(scanCorners);
   readUncleanedCrop.hidden = restoreFullFrame.hidden;
   originalReading.hidden = true;
   originalReadingText.value = "";
@@ -422,6 +426,15 @@ function showTranscript(text) {
   readText.hidden = true;
 }
 
+function handwritingBody(photo, corners, rotation = 0) {
+  const body = new FormData();
+  body.append("photo", photo);
+  body.append("rotation", rotation);
+  body.append("compare", "true");
+  if (usesPageCrop(corners)) body.append("corners", JSON.stringify(corners));
+  return body;
+}
+
 async function recognizeText(source) {
   if (!scanImage || !selectedPhoto || activeOcr || activeScan) return;
 
@@ -437,7 +450,7 @@ async function recognizeText(source) {
   restoreFullFrame.disabled = true;
   transcript.hidden = false;
   const readingStatus = fromOriginal ? originalOcrStatus : ocrStatus;
-  const body = new FormData();
+  const body = fromOriginal ? new FormData() : handwritingBody(selectedPhoto, scanCorners, rotation);
   if (fromOriginal) {
     originalReading.hidden = true;
     body.append("photo", selectedPhoto);
@@ -445,7 +458,6 @@ async function recognizeText(source) {
     if (crop) body.append("corners", JSON.stringify(crop));
     showStatus(readingStatus, `Reading the ${sourceName}…`);
   } else {
-    body.append("scan", scanImage, "scan.png");
     showStatus(readingStatus, "Reading text… The first run may take a minute.");
     transcript.scrollIntoView({ block: "nearest" });
   }

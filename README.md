@@ -134,15 +134,17 @@ crop and transcript. The rotation is included in downloads and library saves.
 Click **Read text** on a cleaned scan to run local OCR. NoteLens defaults to
 Apple Vision on macOS with Swift installed, and to Tesseract on other systems.
 On macOS, NoteLens can put transcript lines in reading order when handwriting
-is sideways or upside down or when two columns have a clear gap.
+is sideways or upside down or when two columns have a clear gap. **Read text**
+and batch import compare the cleaned and uncleaned views of the same crop when
+using Apple Vision. Tesseract reads the cleaned scan.
 Select an engine with `NOTELENS_OCR_ENGINE=vision` or `NOTELENS_OCR_ENGINE=tesseract`
 when starting the server. Tesseract requires the CLI and English language
 data. Set `NOTELENS_TESSERACT_CMD` if the executable is outside your PATH.
 Review the editable text and click **Download TXT** to
 keep your corrections after leaving the page or starting another scan.
-Choose **Read original photo** to compare a second reading with the current
-draft. Select and copy individual passages, or use **Replace transcript** to
-adopt the whole reading.
+Choose **Read crop without cleanup** or **Read original photo** to compare a
+second reading with the current draft. Select and copy individual passages, or
+use **Replace transcript** to adopt the whole reading.
 
 Enter a title, optional subject, and comma-separated tags, then click **Save to
 library** to keep the PNG and current transcript together. Search by title, tag,
@@ -217,6 +219,9 @@ The HTTP tests use generated photos and a temporary library, independent of
 your saved notes and OCR model setup.
 
 ## Compare OCR before and after cleanup
+
+Use `--compare-inputs` to also score the uncleaned crop and the reading selected
+by the app. The evaluator reports crop scores for pages with detected corners.
 
 On macOS with Swift installed, add matching transcripts to
 `data/ground_truth/`. From the project root, run:

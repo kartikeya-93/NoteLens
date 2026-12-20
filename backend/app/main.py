@@ -21,7 +21,7 @@ from PIL import Image
 from starlette.background import BackgroundTask
 
 from backend.app.pipeline.images import load_photo, rotate_clockwise
-from backend.app.pipeline.scan import scan_page, straighten, validate_corners
+from backend.app.pipeline.scan import clean_page, scan_page, straighten, validate_corners
 from backend.app.services.library import Library
 from backend.app.services.ocr import create_ocr
 from backend.app.services.pdf import export_scans
@@ -184,25 +184,34 @@ def read_scan(
     photo: Annotated[UploadFile | None, File(description="Original JPEG, PNG, HEIC, or WebP")] = None,
     rotation: Annotated[int, Form(ge=0, le=270, multiple_of=90)] = 0,
     corners: Annotated[str | None, Form(max_length=320, description="Crop corners for the original photo")] = None,
+    compare: Annotated[bool, Form(description="Compare cleaned and original views of the same page")] = False,
 ) -> dict[str, str]:
     """Recognize text in a cleaned scan or an original photo using local OCR."""
     if scan is not None and photo is not None:
         raise HTTPException(422, "Upload one cleaned scan or one original photo.")
-    if corners is not None and photo is None:
-        raise HTTPException(422, "Upload the original photo to read a crop without cleanup.")
+    if photo is None and (corners is not None or compare):
+        raise HTTPException(422, "Upload the original photo to read a crop or compare both readings.")
     try:
         with TemporaryDirectory(prefix="notelens-read-") as directory:
             path = Path(directory) / "page.png"
             if photo is not None:
                 image = decode_upload(photo)
+                gray = None
+                if compare or corners is not None:
+                    gray = cv2.cvtColor(np.asarray(image), cv2.COLOR_RGB2GRAY)
                 if corners is not None:
                     try:
-                        gray = cv2.cvtColor(np.asarray(image), cv2.COLOR_RGB2GRAY)
                         points = validate_corners(photo_corners(corners, image), gray.shape)
-                        image = Image.fromarray(straighten(gray, points))
+                        gray = straighten(gray, points)
+                        image = Image.fromarray(gray)
                     except (ValueError, TypeError, OverflowError) as error:
                         raise HTTPException(422, str(error)) from error
                 rotate_clockwise(image, rotation).save(path, format="PNG")
+                if compare:
+                    cleaned = path.with_name("cleaned.png")
+                    rotate_clockwise(Image.fromarray(clean_page(gray)), rotation).save(cleaned, format="PNG")
+                    text = request.app.state.ocr.recognize_handwriting(cleaned, path, cropped=corners is not None)
+                    return {"text": text}
             elif scan is not None:
                 check_png(scan)
                 with path.open("wb") as file:
