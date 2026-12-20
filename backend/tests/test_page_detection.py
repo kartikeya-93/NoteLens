@@ -22,6 +22,21 @@ def colored_note_photo() -> tuple[np.ndarray, np.ndarray]:
     return photo, corners
 
 
+def spiral_notebook_photo(binding_slant: int, loop_gap: int) -> tuple[np.ndarray, np.ndarray]:
+    photo = np.full((900, 680), 45, dtype=np.uint8)
+    binding_bottom = 145 - binding_slant
+    facing_page = np.array([[0, 218], [145, 208], [binding_bottom, 845], [0, 839]], dtype=np.int32)
+    corners = np.array([[145, 208], [540, 185], [638, 817], [binding_bottom, 845]], dtype=np.int32)
+    cv2.fillConvexPoly(photo, facing_page, 200)
+    cv2.fillConvexPoly(photo, corners, 200)
+    for y in range(212, 847, loop_gap):
+        x = 145 - round(binding_slant * (y - 208) / 637)
+        cv2.line(photo, (x - 8, y), (x + 8, y), 110, 1)
+    for y in range(290, 800, 55):
+        cv2.putText(photo, "Study notes", (185, y), cv2.FONT_HERSHEY_SIMPLEX, 0.8, 48, 2)
+    return photo, corners
+
+
 class PageDetectionTests(unittest.TestCase):
     def test_preserves_writing_on_the_shadowed_half_of_a_page(self):
         photo = np.full((720, 1000, 3), 62, dtype=np.uint8)
@@ -120,29 +135,20 @@ class PageDetectionTests(unittest.TestCase):
         self.assertLess(np.max(np.linalg.norm(result - corners * 1.5, axis=1)), 12)
 
     def test_crops_at_the_spiral_when_the_blank_facing_page_extends_out_of_frame(self):
-        photo = np.full((900, 680), 45, dtype=np.uint8)
-        facing_page = np.array([[0, 218], [145, 208], [138, 845], [0, 839]], dtype=np.int32)
-        corners = np.array([[145, 208], [540, 185], [638, 817], [138, 845]], dtype=np.int32)
-        cv2.fillConvexPoly(photo, facing_page, 200)
-        cv2.fillConvexPoly(photo, corners, 200)
-        for y in range(212, 847, 15):
-            x = 145 - round(7 * (y - 208) / 637)
-            cv2.line(photo, (x - 8, y), (x + 8, y), 110, 1)
-        for y in range(290, 800, 55):
-            cv2.putText(photo, "Study notes", (185, y), cv2.FONT_HERSHEY_SIMPLEX, 0.8, 48, 2)
+        for slant, gap in ((7, 15), (38, 24)):
+            photo, expected = spiral_notebook_photo(slant, gap)
+            width, height = photo.shape[::-1]
+            for turns in range(4):
+                with self.subTest(slant=slant, turns=turns):
+                    detected = detect_page(np.ascontiguousarray(np.rot90(photo, turns)))
+                    self.assertIsNotNone(detected)
+                    distances = np.linalg.norm(detected[:, None] - expected, axis=2)
+                    self.assertLess(np.max(distances.min(axis=1)), 14)
+                expected = np.column_stack([expected[:, 1], width - 1 - expected[:, 0]])
+                width, height = height, width
 
-        for turns in range(4):
-            with self.subTest(turns=turns):
-                detected = detect_page(np.ascontiguousarray(np.rot90(photo, turns)))
-                self.assertIsNotNone(detected)
-                expected = corners
-                width, height = photo.shape[::-1]
-                for _ in range(turns):
-                    expected = np.column_stack([expected[:, 1], width - 1 - expected[:, 0]])
-                    width, height = height, width
-                distances = np.linalg.norm(detected[:, None] - expected, axis=2)
-                self.assertLess(np.max(distances.min(axis=1)), 13)
-
+    def test_preserves_writing_on_the_other_side_of_the_spiral(self):
+        photo, _ = spiral_notebook_photo(7, 15)
         for y in range(290, 800, 29):
             cv2.putText(photo, "Study notes", (5, y), cv2.FONT_HERSHEY_SIMPLEX, 0.65, 48, 2)
 

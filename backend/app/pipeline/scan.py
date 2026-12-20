@@ -234,30 +234,39 @@ def has_light_paper_edges(
 def find_spiral_page(preview: NDArray[np.uint8]) -> NDArray[np.float32] | None:
     """Find a complete page separated from its facing page by a near-straight binding."""
     short_edge = min(preview.shape)
-    length = max(5, round(short_edge * 0.028) | 1)
     outside_distance = max(6, round(short_edge * 0.02))
-    candidates = []
-    for across_axis, shape in enumerate(((1, length), (length, 1))):
-        # Join the gaps between dark spiral loops so the outline closes at the binding.
-        kernel = cv2.getStructuringElement(cv2.MORPH_RECT, shape)
-        joined = cv2.morphologyEx(preview, cv2.MORPH_OPEN, kernel)
-        points = find_page_outline(joined)
-        if points is None or cv2.contourArea(points) <= LARGE_PAGE_FRACTION * preview.size:
-            continue
-        contrasts = paper_edge_contrasts(preview, points, outside_distance)
-        binding = [index for index, contrast in enumerate(contrasts) if contrast < 12]
-        if len(contrasts) != 4 or len(binding) != 1:
-            continue
-        edge = binding[0]
-        delta = np.abs(points[(edge + 1) % 4] - points[edge])
-        if delta[across_axis] > 0.2 * delta[1 - across_axis]:
-            continue
-        joined_contrasts = paper_edge_contrasts(joined, points, outside_distance)
-        if joined_contrasts[edge] >= max(12, contrasts[edge] + 35):
-            candidates.append(points)
+    for gap_fraction in (0.028, 0.039):
+        length = max(5, round(short_edge * gap_fraction) | 1)
+        candidates = []
+        for across_axis, shape in enumerate(((1, length), (length, 1))):
+            # Connect the dark loops so the outline closes along the binding.
+            kernel = cv2.getStructuringElement(cv2.MORPH_RECT, shape)
+            joined = cv2.morphologyEx(preview, cv2.MORPH_OPEN, kernel)
+            points = find_page_outline(joined)
+            if points is None or cv2.contourArea(points) <= LARGE_PAGE_FRACTION * preview.size:
+                continue
+            contrasts = np.array(paper_edge_contrasts(preview, points, outside_distance))
+            joined_contrasts = np.array(paper_edge_contrasts(joined, points, outside_distance))
+            if contrasts.size != 4 or joined_contrasts.size != 4:
+                continue
+            gains = joined_contrasts - contrasts
+            bindings = np.flatnonzero((gains >= 35) & (joined_contrasts >= 12))
+            if bindings.size != 1:
+                continue
+            edge = int(bindings[0])
+            delta = np.abs(points[(edge + 1) % 4] - points[edge])
+            if delta[across_axis] > 0.2 * delta[1 - across_axis] or np.any(np.delete(contrasts, edge) < 12):
+                continue
 
-    # Multiple possible bindings make a single-page crop ambiguous.
-    return candidates[0] if len(candidates) == 1 else None
+            # The facing paper should be visible beyond the dark binding.
+            distant = paper_edge_contrasts(preview, points, 4 * outside_distance)
+            if len(distant) == 4 and abs(distant[edge]) <= 30:
+                candidates.append(points)
+
+        if candidates:
+            # Multiple possible bindings make a single-page crop ambiguous.
+            return candidates[0] if len(candidates) == 1 else None
+    return None
 
 
 def paper_edge_contrasts(
