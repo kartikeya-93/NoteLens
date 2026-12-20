@@ -3,7 +3,7 @@ import unittest
 import cv2
 import numpy as np
 
-from backend.app.pipeline.scan import detect_page, scan_page
+from backend.app.pipeline.scan import detect_page, find_page_by_binding, scan_page
 
 
 def low_contrast_photo(corners: list[list[int]]) -> np.ndarray:
@@ -35,6 +35,20 @@ def spiral_notebook_photo(binding_slant: int, loop_gap: int) -> tuple[np.ndarray
     for y in range(290, 800, 55):
         cv2.putText(photo, "Study notes", (185, y), cv2.FONT_HERSHEY_SIMPLEX, 0.8, 48, 2)
     return photo, corners
+
+
+def open_notebook_photo(facing_margin: int = 0) -> tuple[np.ndarray, np.ndarray]:
+    photo = np.full((900, 680), 48, dtype=np.uint8)
+    complete_page = np.array([[177, 241], [522, 221], [614, 793], [139, 815]], dtype=np.int32)
+    facing_page = np.array([[facing_margin, 228], [177, 241], [139, 815], [facing_margin, 826]], dtype=np.int32)
+    cv2.fillConvexPoly(photo, facing_page, 191)
+    cv2.fillConvexPoly(photo, complete_page, 200)
+    for y in range(242, 816, 16):
+        x = 169 - round(38 * (y - 241) / (815 - 241))
+        cv2.ellipse(photo, (x, y), (19, 3), 0, 0, 360, 55, 3)
+    for y in range(360, 800, 43):
+        cv2.putText(photo, "Study notes", (210, y), cv2.FONT_HERSHEY_SIMPLEX, 0.78, 48, 2)
+    return photo, complete_page
 
 
 class PageDetectionTests(unittest.TestCase):
@@ -163,6 +177,25 @@ class PageDetectionTests(unittest.TestCase):
         result = scan_page(cv2.cvtColor(photo, cv2.COLOR_GRAY2BGR))
         self.assertIsNone(result.corners)
         self.assertIsNotNone(result.suggested_corners)
+
+    def test_traces_the_complete_sheet_from_a_spiral_binding(self):
+        photo, corners = open_notebook_photo()
+        for angle in (0, -10, 10):
+            with self.subTest(angle=angle):
+                height, width = photo.shape
+                transform = cv2.getRotationMatrix2D((width / 2, height / 2), angle, 1)
+                rotated = cv2.warpAffine(photo, transform, (width, height), borderMode=cv2.BORDER_REPLICATE)
+                expected = cv2.transform(corners.astype(np.float32)[None], transform)[0]
+
+                detected = find_page_by_binding(rotated)
+
+                self.assertIsNotNone(detected)
+                self.assertLess(np.max(np.linalg.norm(detected - expected, axis=1)), 21)
+
+    def test_binding_does_not_choose_between_two_complete_sheets(self):
+        photo, _ = open_notebook_photo(facing_margin=42)
+
+        self.assertIsNone(find_page_by_binding(photo))
 
     def test_crops_a_colored_note_with_faint_grayscale_edges(self):
         photo, corners = colored_note_photo()

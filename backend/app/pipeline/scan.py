@@ -91,13 +91,27 @@ def choose_page_crop(
         best = find_faint_outline(preview)
     if best is None:
         best = find_spiral_page(preview)
+    frame_size = np.array(preview.shape[::-1], dtype=np.float32)
+    original_scale = np.array([width, height], dtype=np.float32) / frame_size
+    safe_outline = best is not None and not crop_excludes_ink(preview, best)
+    if safe_outline and has_light_paper_edges(preview, best):
+        return best * original_scale, None
+
+    bound_page = find_page_by_binding(preview)
+    if bound_page is not None and (not safe_outline or completes_outline(best, bound_page)):
+        best = bound_page
+        safe_outline = not crop_excludes_ink(preview, best)
     if best is None:
         return None, None
-    frame_size = np.array(preview.shape[::-1], dtype=np.float32)
-    original_points = best * (np.array([width, height], dtype=np.float32) / frame_size)
-    if crop_excludes_ink(preview, best):
-        return None, original_points
-    return original_points, None
+    original_points = best * original_scale
+    return (original_points, None) if safe_outline else (None, original_points)
+
+
+def completes_outline(outline: NDArray[np.float32], bound_page: NDArray[np.float32]) -> bool:
+    """A binding can confirm the missing portion of an otherwise plausible outline."""
+    area = cv2.contourArea(outline)
+    shared, _ = cv2.intersectConvexConvex(outline, bound_page)
+    return shared >= 0.85 * area and cv2.contourArea(bound_page) >= 1.12 * area
 
 
 def crop_excludes_ink(preview: NDArray[np.uint8], points: NDArray[np.float32]) -> bool:
@@ -281,6 +295,100 @@ def spiral_page_candidate(
     # The facing paper should be visible beyond the dark binding.
     distant = paper_edge_contrast(preview, start, end, 4 * outside_distance)
     return points if distant is not None and abs(distant) <= 30 else None
+
+
+def find_page_by_binding(preview: NDArray[np.uint8]) -> NDArray[np.float32] | None:
+    """Trace a complete sheet on either side of a confirmed spiral."""
+    candidates = []
+    for transpose in (False, True):
+        frame = np.ascontiguousarray(preview.T) if transpose else preview
+        for binding in spiral_bindings(frame):
+            pages = []
+            for direction in (-1, 1):
+                across = direction * (np.arange(frame.shape[1]) - binding[:, None])
+                points = trace_bound_sheet(frame, across)
+                if points is not None:
+                    pages.append(points)
+            if len(pages) == 1:
+                points = pages[0]
+                candidates.append(order_corners(points[:, ::-1]) if transpose else points)
+    return candidates[0] if len(candidates) == 1 else None
+
+
+def spiral_bindings(preview: NDArray[np.uint8]) -> Iterator[NDArray[np.float64]]:
+    height, width = preview.shape
+    short_edge = min(preview.shape)
+    probe = max(6, round(0.065 * short_edge))
+    smooth = cv2.GaussianBlur(preview, (7, 7), 0)
+    facing = np.zeros_like(preview)
+    facing[:, probe:-probe] = np.minimum(smooth[:, 2 * probe:], smooth[:, :-2 * probe])
+    dark = (facing > 116) & (preview < np.minimum(90, 0.58 * facing))
+    kernel_size = (max(3, round(0.011 * short_edge) | 1), max(5, round(0.033 * short_edge) | 1))
+    kernel = cv2.getStructuringElement(cv2.MORPH_RECT, kernel_size)
+    joined = cv2.morphologyEx(dark.astype(np.uint8), cv2.MORPH_CLOSE, kernel)
+    _, labels, stats, _ = cv2.connectedComponentsWithStats(joined)
+    for index, (_, top, band_width, length, area) in enumerate(stats[1:], 1):
+        if length < 0.38 * height or band_width > 0.40 * length or area < 0.014 * short_edge * length:
+            continue
+        y, x = np.nonzero(labels == index)
+        vx, vy, center_x, center_y = cv2.fitLine(np.column_stack((x, y)), cv2.DIST_HUBER, 0, 0.01, 0.01).ravel()
+        if abs(vx) > 0.34 * abs(vy):
+            continue
+        axis = center_x + (vx / vy) * (np.arange(height) - center_y)
+        if np.percentile(np.abs(x - axis[y]), 90) > 0.036 * short_edge:
+            continue
+        if has_spiral_loops(dark, axis, int(top), int(top + length)):
+            yield axis
+
+
+def has_spiral_loops(
+    dark: NDArray[np.bool_], axis: NDArray[np.float64], top: int, bottom: int,
+) -> bool:
+    """Check for repeated dark loops along the binding rather than a solid stripe."""
+    short_edge = min(dark.shape)
+    radius = max(2, round(0.03 * short_edge))
+    across = np.arange(-radius, radius + 1)
+    slope = (axis[-1] - axis[0]) / (len(axis) - 1)
+    columns = np.rint(axis[top:bottom, None] + across).astype(int)
+    rows = np.rint(np.arange(top, bottom)[:, None] - slope * across).astype(int)
+    np.clip(columns, 0, dark.shape[1] - 1, out=columns)
+    np.clip(rows, 0, dark.shape[0] - 1, out=rows)
+    profile = dark[rows, columns].sum(axis=1).astype(np.float32)
+    window = max(9, round(0.07 * short_edge) | 1)
+    profile -= cv2.GaussianBlur(profile[:, None], (1, window), 0).ravel()
+    energy = float(np.dot(profile, profile))
+    if energy < 2 * profile.size:
+        return False
+    first = max(3, round(0.008 * short_edge))
+    last = max(first + 1, round(0.035 * short_edge))
+    correlation = np.correlate(profile, profile, mode="full")[len(profile) - 1:]
+    return bool(np.max(correlation[first:last]) > 0.34 * energy)
+
+
+def trace_bound_sheet(
+    preview: NDArray[np.uint8], across: NDArray[np.float64],
+) -> NDArray[np.float32] | None:
+    """Separate the sides of the spiral and verify the three real outer edges."""
+    short_edge = min(preview.shape)
+    inset = max(3, round(0.018 * short_edge))
+    outside_distance = max(6, round(0.02 * short_edge))
+    for offset in (0, inset, -inset):
+        separated = np.where(across >= offset, preview, 0)
+        outlines = list(paper_regions(separated))
+        for coarse in (False, True):
+            points = find_page_outline(separated, coarse=coarse)
+            if points is not None:
+                outlines.append(points)
+        for points in outlines:
+            x, y = np.rint(points).astype(int).T
+            near_binding = np.abs(across[y, x]) <= 0.055 * short_edge
+            binding_edges = near_binding & np.roll(near_binding, -1)
+            if np.count_nonzero(binding_edges) != 1:
+                continue
+            contrasts = paper_edge_contrasts(preview, points, outside_distance)
+            if len(contrasts) == 4 and np.all(np.array(contrasts)[~binding_edges] >= 12):
+                return points
+    return None
 
 
 def paper_edge_contrasts(
