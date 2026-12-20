@@ -62,19 +62,21 @@ def detect_page(gray: NDArray[np.uint8]) -> NDArray[np.float32] | None:
     contours, _ = cv2.findContours(edges, cv2.RETR_LIST, cv2.CHAIN_APPROX_SIMPLE)
     frame_area = preview_height * preview_width
     frame_size = np.array([preview_width, preview_height], dtype=np.float32)
-    best_area = frame_area * 0.20
+    small_page_limit = frame_area * 0.20
+    minimum_area = frame_area * 0.08
+    best_area = minimum_area
     best = None
 
     for contour in contours:
-        if cv2.contourArea(contour) < frame_area * 0.15:
+        if cv2.contourArea(contour) < minimum_area:
             continue
         perimeter = cv2.arcLength(contour, True)
         polygon = cv2.approxPolyDP(contour, 0.02 * perimeter, True)
         if len(polygon) != 4 or not cv2.isContourConvex(polygon):
             continue
 
-        area = cv2.contourArea(polygon, oriented=True)
-        if abs(area) <= best_area:
+        area = cv2.contourArea(polygon)
+        if area <= best_area:
             continue
         points = polygon.reshape(4, 2).astype(np.float32)
         # A contour against the image border may belong to a cropped page.
@@ -84,14 +86,46 @@ def detect_page(gray: NDArray[np.uint8]) -> NDArray[np.float32] | None:
         if np.min(np.linalg.norm(sides, axis=1)) < min(preview.shape) * 0.12:
             continue
 
-        best = order_corners(points)
-        best_area = abs(area)
+        points = order_corners(points)
+        if area <= small_page_limit and not has_light_paper_edges(preview, points):
+            continue
+        best = points
+        best_area = area
 
+    if best_area <= small_page_limit:
+        # A faint outline around a larger page should take precedence over small details.
+        paper_region = detect_paper_region(preview)
+        if paper_region is not None:
+            best = paper_region
     if best is None:
-        best = detect_paper_region(preview)
-        if best is None:
-            return None
+        return None
     return best * (np.array([width, height], dtype=np.float32) / frame_size)
+
+
+def has_light_paper_edges(preview: NDArray[np.uint8], points: NDArray[np.float32]) -> bool:
+    """Check for a light interior along all four sides of a small outline."""
+    height, width = preview.shape
+    frame_size = np.array([width, height])
+    inside_distance = max(3, round(min(preview.shape) * 0.008))
+    # Look beyond printed rules for the background while staying near the paper margin inside.
+    outside_distance = max(6, round(min(preview.shape) * 0.02))
+    positions = np.linspace(0.2, 0.8, 9)[:, None]
+    for start, end in zip(points, np.roll(points, -1, axis=0)):
+        side = end - start
+        # Clockwise corners put the page on the right of each directed edge.
+        inward = np.array([-side[1], side[0]]) / np.linalg.norm(side)
+        samples = start + positions * side
+        inside = np.rint(samples + inside_distance * inward).astype(int)
+        outside = np.rint(samples - outside_distance * inward).astype(int)
+        if np.any(inside < 0) or np.any(inside >= frame_size):
+            return False
+        if np.any(outside < 0) or np.any(outside >= frame_size):
+            return False
+        interior = preview[inside[:, 1], inside[:, 0]].astype(np.int16)
+        exterior = preview[outside[:, 1], outside[:, 0]]
+        if np.median(interior - exterior) < 12:
+            return False
+    return True
 
 
 def order_corners(points: NDArray[np.float32]) -> NDArray[np.float32]:
