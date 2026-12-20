@@ -347,9 +347,52 @@ h2 {
 }
 
 #library-pages li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 0.55rem;
   padding-block: 0.8rem;
   overflow-wrap: anywhere;
   border-bottom: 1px solid var(--border);
+}
+
+#library-pages input[type="checkbox"] {
+  width: 1rem;
+  height: 1rem;
+  margin: 0.15rem 0 0;
+  accent-color: var(--accent);
+}
+
+.pdf-selection {
+  margin-top: 0.8rem;
+  border: 1px solid var(--border);
+  border-radius: 0.6rem;
+  overflow: hidden;
+}
+
+.pdf-selection h3 {
+  margin: 0;
+  font-size: 0.95rem;
+}
+
+#pdf-page-order {
+  margin: 0.65rem 0;
+  padding: 0 1rem 0 2.5rem;
+}
+
+#pdf-page-order li {
+  margin: 0.45rem 0;
+  overflow-wrap: anywhere;
+}
+
+#pdf-page-order .scan-actions {
+  display: inline-flex;
+  gap: 0.35rem;
+  margin-left: 0.45rem;
+}
+
+#pdf-selection-status:not(:empty) {
+  margin: 0.65rem 0.95rem;
 }
 
 #library-pages li:last-child {

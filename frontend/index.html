@@ -9,6 +9,7 @@
     <link rel="icon" type="image/png" sizes="192x192" href="/assets/icon-192.png">
     <link rel="apple-touch-icon" href="/assets/icon-192.png">
     <link rel="stylesheet" href="/assets/scan.css">
+    <script src="/assets/pdf-selection.js" defer></script>
     <script src="/assets/scan.js" defer></script>
     <script src="/assets/camera.js" defer></script>
     <script src="/assets/install.js" defer></script>
@@ -123,6 +124,16 @@
             <button class="button button-secondary" type="submit">Search</button>
           </form>
           <p class="status" id="library-status" role="status"></p>
+          <section class="pdf-selection" id="pdf-selection" aria-labelledby="pdf-selection-title" hidden>
+            <header class="preview-header">
+              <h3 id="pdf-selection-title">PDF selection</h3>
+              <button class="button button-primary" id="download-selection" type="button">
+                Download selected PDF
+              </button>
+            </header>
+            <ol id="pdf-page-order"></ol>
+            <p class="status" id="pdf-selection-status" role="status"></p>
+          </section>
           <ul id="library-pages"></ul>
         </div>
       </section>

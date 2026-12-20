@@ -82,12 +82,16 @@ class Library:
         for row in self._matching_rows("png", query, subject):
             yield row["png"]
 
-    def ordered_images(self, page_ids: list[str]) -> Generator[bytes, None, None]:
+    def ordered_images(self, page_ids: list[str], *, require_all: bool = False) -> Generator[bytes, None, None]:
         with closing(sqlite3.connect(self.path)) as connection:
+            connection.execute("BEGIN")
             for page_id in page_ids:
                 row = connection.execute("SELECT png FROM pages WHERE id=?", (page_id,)).fetchone()
-                if row is not None:
-                    yield row[0]
+                if row is None:
+                    if require_all:
+                        raise KeyError(page_id)
+                    continue
+                yield row[0]
 
     def _matching_rows(self, columns: str, query: str, subject: str) -> Generator[sqlite3.Row, None, None]:
         with closing(sqlite3.connect(self.path)) as connection:

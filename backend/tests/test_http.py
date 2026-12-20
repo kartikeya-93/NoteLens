@@ -90,6 +90,11 @@ class HttpTests(unittest.IsolatedAsyncioTestCase):
         pdf = await self.http.get("/library.pdf", params={"subject": "Math"})
         self.assertEqual(pdf.headers["content-type"], "application/pdf")
         self.assertTrue(pdf.content.startswith(b"%PDF"))
+        picked = await self.http.post("/library/selection.pdf", json=[str(page_id)])
+        self.assertEqual(picked.status_code, 200)
+        self.assertTrue(picked.content.startswith(b"%PDF"))
+        repeated = await self.http.post("/library/selection.pdf", json=[str(page_id), str(page_id)])
+        self.assertEqual(repeated.status_code, 422)
 
         backup = await self.http.get("/library.sqlite3")
         self.assertEqual(backup.status_code, 200)
@@ -97,6 +102,8 @@ class HttpTests(unittest.IsolatedAsyncioTestCase):
         backup_path.write_bytes(backup.content)
         self.assertEqual((await self.http.delete(path)).status_code, 204)
         self.assertEqual((await self.http.get(f"{path}/image")).status_code, 404)
+        missing = await self.http.post("/library/selection.pdf", json=[str(page_id)])
+        self.assertEqual(missing.status_code, 404)
         self.assertEqual(
             (await self.http.put(f"{path}/scan", data=fields, files=replacement_file)).status_code, 409,
         )

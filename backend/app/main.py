@@ -13,7 +13,7 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 import cv2
-from fastapi import FastAPI, File, Form, HTTPException, Request, Response, UploadFile
+from fastapi import Body, FastAPI, File, Form, HTTPException, Request, Response, UploadFile
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 import numpy as np
@@ -332,6 +332,18 @@ def page_pdf(request: Request, page_id: UUID) -> Response:
     if image is None:
         raise HTTPException(404, "Page not found.")
     return pdf_attachment(export_scans([image]), "notelens-page.pdf")
+
+
+@app.post("/library/selection.pdf")
+def selected_pages_pdf(request: Request, page_ids: Annotated[list[UUID], Body(min_length=1)]) -> Response:
+    if len(set(page_ids)) != len(page_ids):
+        raise HTTPException(422, "Select each page once.")
+    library = request.app.state.library
+    try:
+        with closing(library.ordered_images([str(page_id) for page_id in page_ids], require_all=True)) as scans:
+            return pdf_attachment(export_scans(scans), "notelens-selection.pdf")
+    except KeyError as error:
+        raise HTTPException(404, "A selected page was removed. Refresh your selection and try again.") from error
 
 
 @app.get("/library.pdf")

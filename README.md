@@ -137,6 +137,9 @@ the existing scan after adjusting the crop or rotation.
 Use **Download PDF** on a saved page, or **Export shown pages as PDF** for
 the current search and subject filter. The PDF follows the library's display
 order and fits each scan to an A4 page with portrait or landscape orientation.
+To choose your own order, check pages in the library, move them up or down in
+**PDF selection**, and click **Download selected PDF**. The selection stays in
+place while you change the library search or subject filter.
 
 **Download library backup** saves a snapshot of all library entries, including
 their images and transcripts. To open a backup as a separate library, point

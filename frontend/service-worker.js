@@ -1,10 +1,11 @@
 const CACHE_PREFIX = "notelens-interface-";
-const CACHE_NAME = `${CACHE_PREFIX}1`;
+const CACHE_NAME = `${CACHE_PREFIX}2`;
 const INTERFACE = [
   "/",
   "/manifest.webmanifest",
   "/assets/scan.css",
   "/assets/scan.js",
+  "/assets/pdf-selection.js",
   "/assets/camera.js",
   "/assets/install.js",
   "/assets/icon-192.png",
@@ -12,7 +13,9 @@ const INTERFACE = [
 ];
 
 self.addEventListener("install", (event) => {
-  event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.addAll(INTERFACE)));
+  event.waitUntil(caches.open(CACHE_NAME)
+    .then((cache) => cache.addAll(INTERFACE))
+    .then(() => self.skipWaiting()));
 });
 
 self.addEventListener("activate", (event) => {

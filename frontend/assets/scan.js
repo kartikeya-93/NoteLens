@@ -438,6 +438,7 @@ function removePageButton(page) {
       const response = await fetch(`/pages/${page.id}`, { method: "DELETE" });
       if (!response.ok) throw new Error("The saved page could not be removed.");
       if (pageId === page.id) showStatus(saveStatus, "Removed from library.");
+      forgetPdfPage(page.id);
       await refreshLibrary();
     } catch (error) {
       showStatus(libraryStatus, error.message, true);
@@ -511,9 +512,10 @@ async function refreshLibrary(expandedId) {
       }
       exports.append(removePageButton(page));
       details.append(title, text, exports, editPage(page));
-      item.append(details);
+      item.append(pdfPageSelector(page), details);
       libraryPages.append(item);
     }
+    renderPdfSelection();
 
     const emptyMessage = query || subject ? "No matching pages." : "No saved pages yet.";
     showStatus(libraryStatus, pages.length ? "" : emptyMessage);
