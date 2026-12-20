@@ -130,6 +130,10 @@ original upload, available through **Download original**. The local SQLite libra
 `results/library.sqlite3`. Set
 `NOTELENS_LIBRARY_PATH` to use a different database file.
 
+**Rescan original** opens a new workspace tab for a saved photo and carries
+over its title, subject, and transcript. Use **Update saved page** to replace
+the existing scan after adjusting the crop or rotation.
+
 Use **Download PDF** on a saved page, or **Export shown pages as PDF** for
 the current search and subject filter. The PDF follows the library's display
 order and fits each scan to an A4 page with portrait or landscape orientation.

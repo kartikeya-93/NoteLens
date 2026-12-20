@@ -39,6 +39,8 @@ let activePreview = null;
 let triedPreview = false;
 let pageId = null;
 let activeSearch = null;
+let reopenedPage = null;
+let activeReopen = null;
 const adjustCrop = document.querySelector("#adjust-crop");
 const rotateScan = document.querySelector("#rotate-scan");
 const cropDialog = document.querySelector("#crop-dialog");
@@ -88,6 +90,7 @@ function clearScan() {
   savePage.hidden = true;
   pageSubject.value = "";
   savePage.querySelector("button").disabled = false;
+  savePage.querySelector("button").textContent = "Save to library";
   showStatus(saveStatus, "");
 
   activeOcr?.abort();
@@ -131,6 +134,9 @@ function selectPhoto(photo) {
   activePreview?.abort();
   activePreview = null;
   triedPreview = false;
+  activeReopen?.abort();
+  activeReopen = null;
+  reopenedPage = null;
   clearScan();
   showStatus(status, "");
 
@@ -205,6 +211,9 @@ form.addEventListener("submit", async (event) => {
   if (!selectedPhoto || activeScan) return;
 
   const photo = selectedPhoto;
+  const priorPage = reopenedPage && (pageId ? {
+    ...reopenedPage, title: pageTitle.value, subject: pageSubject.value, transcript: transcriptInput.value,
+  } : reopenedPage);
   const controller = new AbortController();
   activeScan = controller;
   scanButton.disabled = true;
@@ -215,12 +224,25 @@ form.addEventListener("submit", async (event) => {
     const { png, headers } = await requestScan(photo, null, 0, controller.signal);
     if (activeScan !== controller) return;
     displayScan(png, headers);
-    pageId = crypto.randomUUID();
+    pageId = priorPage?.id ?? crypto.randomUUID();
     const stem = photo.name.replace(/\.[^.]+$/, "") || "notelens";
     download.download = `${stem}-clean.png`;
     download.hidden = false;
     readText.hidden = false;
-    pageTitle.value = stem.slice(0, 160);
+    pageTitle.value = priorPage?.title ?? stem.slice(0, 160);
+    if (priorPage) {
+      pageSubject.value = priorPage.subject;
+      savePage.querySelector("button").textContent = "Update saved page";
+      if (priorPage.transcript) {
+        transcriptInput.value = priorPage.transcript;
+        transcriptInput.hidden = false;
+        transcript.hidden = false;
+        downloadText.hidden = false;
+        downloadText.disabled = !priorPage.transcript.trim();
+        readText.hidden = true;
+        showStatus(ocrStatus, "Saved transcript loaded.");
+      }
+    }
     savePage.hidden = false;
     showStatus(status, headers.get("X-Page-Detected") === "true"
       ? "Page cropped and straightened."
@@ -479,7 +501,13 @@ async function refreshLibrary(expandedId) {
         originalPhoto.href = `/pages/${page.id}/original`;
         originalPhoto.setAttribute("download", "");
         originalPhoto.textContent = "Download original";
-        exports.append(originalPhoto);
+        const rescan = document.createElement("a");
+        rescan.className = "download";
+        rescan.href = `/?rescan=${encodeURIComponent(page.id)}`;
+        rescan.target = "_blank";
+        rescan.rel = "noopener";
+        rescan.textContent = "Rescan original";
+        exports.append(originalPhoto, rescan);
       }
       exports.append(removePageButton(page));
       details.append(title, text, exports, editPage(page));
@@ -499,16 +527,23 @@ savePage.addEventListener("submit", async (event) => {
   if (!scanImage || !pageId || activeScan) return;
 
   const id = pageId;
+  const previous = reopenedPage;
   const button = savePage.querySelector("button");
   const body = new FormData(savePage);
   body.append("scan", scanImage, "scan.png");
-  body.append("original", selectedPhoto);
+  if (previous) body.append("updated_at", previous.updated_at);
+  else body.append("original", selectedPhoto);
   body.append("transcript", transcriptInput.value);
   button.disabled = true;
   showStatus(saveStatus, "Saving page…");
   try {
-    await upload(`/pages/${id}`, body, undefined, "The page could not be saved.", "PUT");
-    if (id === pageId) showStatus(saveStatus, "Saved to library.");
+    const path = previous ? `/pages/${id}/scan` : `/pages/${id}`;
+    const response = await upload(path, body, undefined, "The page could not be saved.", "PUT");
+    const saved = previous ? await response.json() : null;
+    if (id === pageId) {
+      if (saved) reopenedPage.updated_at = saved.updated_at;
+      showStatus(saveStatus, "Saved to library.");
+    }
     await refreshLibrary();
   } catch (error) {
     if (id === pageId) showStatus(saveStatus, error.message, true);
@@ -523,3 +558,31 @@ searchLibrary.addEventListener("submit", (event) => {
 });
 
 refreshLibrary();
+
+async function reopenOriginal() {
+  const id = new URLSearchParams(window.location.search).get("rescan");
+  if (!id) return;
+  const controller = new AbortController();
+  activeReopen = controller;
+  showStatus(status, "Loading saved page…");
+  const path = `/pages/${encodeURIComponent(id)}`;
+  try {
+    const [details, source] = await Promise.all([
+      fetch(path, { signal: controller.signal }),
+      fetch(`${path}/original`, { signal: controller.signal }),
+    ]);
+    if (!details.ok || !source.ok) throw new Error("The original photo could not be opened.");
+    const [page, blob] = await Promise.all([details.json(), source.blob()]);
+    if (activeReopen !== controller) return;
+    const extensions = { JPEG: "jpg", HEIF: "heic", PNG: "png", WEBP: "webp" };
+    selectPhoto(new File([blob], `${page.title}.${extensions[page.original_format]}`, { type: blob.type }));
+    reopenedPage = page;
+    form.requestSubmit();
+  } catch (error) {
+    if (activeReopen === controller) showStatus(status, error.message, true);
+  } finally {
+    if (activeReopen === controller) activeReopen = null;
+  }
+}
+
+reopenOriginal();

@@ -7,6 +7,14 @@ import sqlite3
 from uuid import UUID
 
 
+NEXT_UPDATE = """
+    max(
+        strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
+        strftime('%Y-%m-%dT%H:%M:%fZ', pages.updated_at, '+0.001 seconds')
+    )
+"""
+
+
 class Library:
     def __init__(self, path: Path):
         self.path = path
@@ -39,21 +47,21 @@ class Library:
     ) -> None:
         original_bytes, original_format = original if original is not None else (None, "")
         with closing(sqlite3.connect(self.path)) as connection, connection:
-            connection.execute("""
+            connection.execute(f"""
                 INSERT INTO pages (id, title, subject, transcript, png, original, original_format, updated_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
                 ON CONFLICT(id) DO UPDATE SET title=excluded.title,
                     subject=excluded.subject, transcript=excluded.transcript,
-                    png=excluded.png, updated_at=excluded.updated_at,
+                    png=excluded.png, updated_at={NEXT_UPDATE},
                     original=coalesce(excluded.original, pages.original),
                     original_format=coalesce(nullif(excluded.original_format, ''), pages.original_format)
             """, (str(page_id), title, subject, transcript, png, original_bytes, original_format))
 
     def update(self, page_id: UUID, title: str, subject: str, transcript: str) -> bool:
         with closing(sqlite3.connect(self.path)) as connection, connection:
-            result = connection.execute("""
+            result = connection.execute(f"""
                 UPDATE pages SET title=?, subject=?, transcript=?,
-                    updated_at=strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+                    updated_at={NEXT_UPDATE}
                 WHERE id=?
             """, (title, subject, transcript, str(page_id)))
             return result.rowcount == 1
@@ -97,6 +105,27 @@ class Library:
         with closing(sqlite3.connect(self.path)) as connection:
             row = connection.execute("SELECT png FROM pages WHERE id = ?", (str(page_id),)).fetchone()
             return None if row is None else row[0]
+
+    def page(self, page_id: UUID) -> dict[str, str] | None:
+        with closing(sqlite3.connect(self.path)) as connection:
+            connection.row_factory = sqlite3.Row
+            row = connection.execute("""
+                SELECT id, title, subject, transcript, original_format, updated_at
+                FROM pages WHERE id = ?
+            """, (str(page_id),)).fetchone()
+            return None if row is None else dict(row)
+
+    def replace_scan(
+        self, page_id: UUID, title: str, subject: str, transcript: str, png: bytes, updated_at: str,
+    ) -> str | None:
+        with closing(sqlite3.connect(self.path)) as connection, connection:
+            result = connection.execute(f"""
+                UPDATE pages SET title=?, subject=?, transcript=?, png=?,
+                    updated_at={NEXT_UPDATE}
+                WHERE id=? AND updated_at=?
+                RETURNING updated_at
+            """, (title, subject, transcript, png, str(page_id), updated_at)).fetchone()
+            return None if result is None else result[0]
 
     def original(self, page_id: UUID) -> tuple[bytes, str] | None:
         with closing(sqlite3.connect(self.path)) as connection:

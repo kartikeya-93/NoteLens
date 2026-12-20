@@ -73,6 +73,20 @@ class HttpTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([page["id"] for page in found.json()], [str(page_id)])
         self.assertEqual((await self.http.get(f"{path}/original")).content, self.original)
         self.assertEqual((await self.http.get(f"{path}/image")).content, scan.content)
+        details = (await self.http.get(path)).json()
+        replacement = await self.scan(rotation="90")
+        fields = {
+            "title": details["title"], "subject": details["subject"], "transcript": details["transcript"],
+            "updated_at": details["updated_at"],
+        }
+        replacement_file = {"scan": ("rescan.png", replacement.content, "image/png")}
+        updated = await self.http.put(f"{path}/scan", data=fields, files=replacement_file)
+        self.assertEqual(updated.status_code, 200)
+        self.assertNotEqual(updated.json()["updated_at"], details["updated_at"])
+        self.assertEqual((await self.http.get(f"{path}/image")).content, replacement.content)
+        self.assertEqual((await self.http.get(f"{path}/original")).content, self.original)
+        stale = await self.http.put(f"{path}/scan", data=fields, files=replacement_file)
+        self.assertEqual(stale.status_code, 409)
         pdf = await self.http.get("/library.pdf", params={"subject": "Math"})
         self.assertEqual(pdf.headers["content-type"], "application/pdf")
         self.assertTrue(pdf.content.startswith(b"%PDF"))
@@ -83,4 +97,7 @@ class HttpTests(unittest.IsolatedAsyncioTestCase):
         backup_path.write_bytes(backup.content)
         self.assertEqual((await self.http.delete(path)).status_code, 204)
         self.assertEqual((await self.http.get(f"{path}/image")).status_code, 404)
+        self.assertEqual(
+            (await self.http.put(f"{path}/scan", data=fields, files=replacement_file)).status_code, 409,
+        )
         self.assertEqual(Library(backup_path).original(page_id), (self.original, "PNG"))

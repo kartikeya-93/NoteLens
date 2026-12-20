@@ -240,6 +240,33 @@ def list_pages(
         raise HTTPException(503, "Set up the local semantic search model first.") from error
 
 
+@app.get("/pages/{page_id}")
+def saved_page(request: Request, page_id: UUID, response: Response) -> dict[str, str]:
+    page = request.app.state.library.page(page_id)
+    if page is None:
+        raise HTTPException(404, "Page not found.")
+    response.headers["Cache-Control"] = "no-store"
+    return page
+
+
+@app.put("/pages/{page_id}/scan")
+def replace_saved_scan(
+    request: Request, page_id: UUID, scan: UploadFile,
+    title: Annotated[str, Form(min_length=1, max_length=160)],
+    updated_at: Annotated[str, Form(max_length=40)],
+    transcript: Annotated[str, Form(max_length=100_000)] = "",
+    subject: Annotated[str, Form(max_length=100)] = "",
+) -> dict[str, str]:
+    title = page_title(title)
+    check_png(scan)
+    revision = request.app.state.library.replace_scan(
+        page_id, title, subject.strip(), transcript, scan.file.read(), updated_at,
+    )
+    if revision is None:
+        raise HTTPException(409, "The saved page changed or was removed. Reopen it from the library.")
+    return {"updated_at": revision}
+
+
 @app.get("/subjects")
 def list_subjects(request: Request) -> list[str]:
     return request.app.state.library.subjects()
