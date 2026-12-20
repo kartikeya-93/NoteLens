@@ -29,7 +29,7 @@ This pilot used 16 cleaned scans sampled from the same GNHK manifest before reco
 | Tesseract | 69.8% |
 | TrOCR small, quantized, on Vision line crops | 70.7% |
 
-The 16 reference transcripts contained 4,725 normalized characters. Apple Vision proposed 239 line regions. TrOCR was less accurate than Vision on all 16 pages, and its median added runtime was about three seconds per page. TrOCR is available in the evaluation script.
+The 16 reference transcripts contained 4,725 normalized characters. Apple Vision proposed 239 line regions. TrOCR was less accurate than Vision on all 16 pages, and its median added runtime was about three seconds per page. The second run reproduced the Tesseract and TrOCR totals and differed by one character edit for Vision. TrOCR is available in the evaluation script.
 
 To reproduce on a Mac, install the optional ONNX runtime dependencies and set up Tesseract as described in the README. Download the following checkpoint files to `results/models/trocr-small-handwritten`, then run the pilot.
 
