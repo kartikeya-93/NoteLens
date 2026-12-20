@@ -61,7 +61,7 @@ class SemanticSearch:
         query_vectors = self._embed(query)
         ranked = []
         for page in pages:
-            heading = " ".join((page["title"], page["subject"]))
+            heading = " ".join(filter(None, (page["title"], page["subject"], page.get("tags"))))
             text = f"{heading}\n\n{page['transcript']}"
             similarity = float((self._embed(text) @ query_vectors.T).max())
             if similarity >= 0.20:

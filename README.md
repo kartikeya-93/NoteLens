@@ -104,7 +104,7 @@ Open [NoteLens](http://127.0.0.1:8000/), choose or drop a photo, and click
 to save it. Uploads can be up to 20 MiB and 25 megapixels.
 
 Use **Import multiple photos** to scan and save several photos under one
-optional subject. Each page takes its title from the filename. Select
+optional subject and set of tags. Each page takes its title from the filename. Select
 **Read text during import** if you want an OCR draft for each page. The
 importer shows which photos were saved and lets you retry failed files.
 
@@ -140,10 +140,11 @@ Choose **Read original photo** to compare a second reading with the current
 draft. Select and copy individual passages, or use **Replace transcript** to
 adopt the whole reading.
 
-Enter a title and optional subject, then click **Save to library** to keep the
-PNG and current transcript together. Search by title or transcript text and
-filter by subject. Expand a saved page to open its scan or choose **Edit details**
-to update its title, subject, or transcript. New library saves also keep the
+Enter a title, optional subject, and comma-separated tags, then click **Save to
+library** to keep the PNG and current transcript together. Search by title, tag,
+or transcript and filter by subject and an exact tag. Expand a saved page to
+apply one of its tags as a filter or choose **Edit details** to update its
+metadata and transcript. New library saves also keep the
 original upload, available through **Download original**. The local SQLite library lives at
 `results/library.sqlite3`. Set
 `NOTELENS_LIBRARY_PATH` to use a different database file.

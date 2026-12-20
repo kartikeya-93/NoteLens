@@ -23,12 +23,15 @@ const downloadText = document.querySelector("#download-text");
 const savePage = document.querySelector("#save-page");
 const pageTitle = document.querySelector("#page-title");
 const pageSubject = document.querySelector("#page-subject");
+const pageTags = document.querySelector("#page-tags");
 const saveStatus = document.querySelector("#save-status");
 const searchLibrary = document.querySelector("#search-library");
 const libraryQuery = document.querySelector("#library-query");
 const libraryMode = document.querySelector("#library-mode");
 const librarySubject = document.querySelector("#library-subject");
+const libraryTag = document.querySelector("#library-tag");
 const subjectOptions = document.querySelector("#subject-options");
+const tagOptions = document.querySelector("#tag-options");
 const pageEditor = document.querySelector("#page-editor");
 const libraryStatus = document.querySelector("#library-status");
 const libraryPages = document.querySelector("#library-pages");
@@ -95,6 +98,7 @@ function clearScan() {
   pageId = null;
   savePage.hidden = true;
   pageSubject.value = "";
+  pageTags.value = "";
   savePage.querySelector("button").disabled = false;
   savePage.querySelector("button").textContent = "Save to library";
   showStatus(saveStatus, "");
@@ -222,7 +226,7 @@ form.addEventListener("submit", async (event) => {
 
   const photo = selectedPhoto;
   const priorPage = reopenedPage && (pageId ? {
-    ...reopenedPage, title: pageTitle.value, subject: pageSubject.value, transcript: transcriptInput.value,
+    ...reopenedPage, title: pageTitle.value, subject: pageSubject.value, tags: pageTags.value, transcript: transcriptInput.value,
   } : reopenedPage);
   const controller = new AbortController();
   activeScan = controller;
@@ -242,6 +246,7 @@ form.addEventListener("submit", async (event) => {
     pageTitle.value = priorPage?.title ?? stem.slice(0, 160);
     if (priorPage) {
       pageSubject.value = priorPage.subject;
+      pageTags.value = priorPage.tags ?? "";
       savePage.querySelector("button").textContent = "Update saved page";
       if (priorPage.transcript) {
         transcriptInput.value = priorPage.transcript;
@@ -453,8 +458,8 @@ function editPage(page) {
   const form = editor.querySelector("form");
   const button = form.querySelector("button");
   const message = form.querySelector("p");
-  for (const field of ["title", "subject", "transcript"]) {
-    form.elements.namedItem(field).value = page[field];
+  for (const field of ["title", "subject", "tags", "transcript"]) {
+    form.elements.namedItem(field).value = page[field] ?? "";
   }
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
@@ -501,20 +506,23 @@ async function refreshLibrary(expandedId) {
   activeSearch = controller;
   const query = libraryQuery.value.trim();
   const subject = librarySubject.value.trim();
-  const params = new URLSearchParams({ q: query, subject, mode: libraryMode.value });
+  const tag = libraryTag.value.trim();
+  const params = new URLSearchParams({ q: query, subject, tag, mode: libraryMode.value });
   showStatus(libraryStatus, "Searching…");
   try {
-    const [pagesResponse, subjectsResponse] = await Promise.all([
+    const [pagesResponse, subjectsResponse, tagsResponse] = await Promise.all([
       fetch(`/pages?${params}`, { signal: controller.signal }),
       fetch("/subjects", { signal: controller.signal }),
+      fetch("/tags", { signal: controller.signal }),
     ]);
-    if (!pagesResponse.ok || !subjectsResponse.ok) {
+    if (!pagesResponse.ok || !subjectsResponse.ok || !tagsResponse.ok) {
       const error = await pagesResponse.json().catch(() => ({}));
       throw new Error(typeof error.detail === "string" ? error.detail : "The library could not be loaded.");
     }
-    const [pages, subjects] = await Promise.all([pagesResponse.json(), subjectsResponse.json()]);
+    const [pages, subjects, tags] = await Promise.all([pagesResponse.json(), subjectsResponse.json(), tagsResponse.json()]);
     if (activeSearch !== controller) return;
     subjectOptions.replaceChildren(...subjects.map((name) => new Option(name, name)));
+    tagOptions.replaceChildren(...tags.map((name) => new Option(name, name)));
     libraryPages.replaceChildren();
     setPdfDownload(exportLibrary, `/library.pdf?${params}`);
     exportLibrary.hidden = pages.length === 0;
@@ -557,13 +565,32 @@ async function refreshLibrary(expandedId) {
         exports.append(originalPhoto, rescan);
       }
       exports.append(removePageButton(page));
-      details.append(title, text, exports, editPage(page));
+      details.append(title);
+      if (page.tags) {
+        const tagList = document.createElement("div");
+        tagList.className = "page-tags";
+        for (const label of page.tags.split(", ")) {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.className = "read-text";
+          button.textContent = label;
+          button.setAttribute("aria-label", `Filter by tag ${label}`);
+          button.addEventListener("click", () => {
+            libraryTag.value = label;
+            libraryTag.focus();
+            refreshLibrary(page.id);
+          });
+          tagList.append(button);
+        }
+        details.append(tagList);
+      }
+      details.append(text, exports, editPage(page));
       item.append(pdfPageSelector(page), details);
       libraryPages.append(item);
     }
     renderPdfSelection();
 
-    const emptyMessage = query || subject ? "No matching pages." : "No saved pages yet.";
+    const emptyMessage = query || subject || tag ? "No matching pages." : "No saved pages yet.";
     showStatus(libraryStatus, pages.length ? "" : emptyMessage);
   } catch (error) {
     if (activeSearch === controller) showStatus(libraryStatus, error.message, true);

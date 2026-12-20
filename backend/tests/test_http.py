@@ -147,3 +147,32 @@ class HttpTests(unittest.IsolatedAsyncioTestCase):
             (await self.http.put(f"{path}/scan", data=fields, files=replacement_file)).status_code, 409,
         )
         self.assertEqual(Library(backup_path).original(page_id), (self.original, "PNG"))
+
+    async def test_tags_survive_legacy_edits_and_control_search_and_export(self):
+        page = f"/pages/{uuid4()}"
+        fields = {"title": "Study notes", "subject": "Biology", "transcript": "Cell membranes"}
+        scan_file = {"scan": ("scan.png", self.original, "image/png")}
+        saved = await self.http.put(page, data={**fields, "tags": " Exam, exam,  Week  2 "}, files=scan_file)
+        self.assertEqual(saved.status_code, 204, saved.text)
+        details = (await self.http.get(page)).json()
+        self.assertEqual(details["tags"], "Exam, Week 2")
+        self.assertEqual((await self.http.get("/tags")).json(), ["Exam", "Week 2"])
+
+        listing = await self.http.get("/pages", params={"q": "week 2", "tag": "EXAM", "subject": "biology"})
+        self.assertEqual([row["id"] for row in listing.json()], [details["id"]])
+        self.assertEqual((await self.http.get("/pages", params={"tag": "week"})).json(), [])
+        exported = await self.http.get("/library.pdf", params={"tag": "exam", "include_text": True})
+        self.assertEqual(exported.status_code, 200)
+        self.assertIn("Cell membranes", PdfReader(BytesIO(exported.content)).pages[0].extract_text())
+
+        edited = await self.http.patch(page, data=fields)
+        self.assertEqual(edited.status_code, 204)
+        rescan = {**fields, "updated_at": (await self.http.get(page)).json()["updated_at"]}
+        replaced = await self.http.put(f"{page}/scan", data=rescan, files=scan_file)
+        self.assertEqual(replaced.status_code, 200)
+        self.assertEqual((await self.http.get(page)).json()["tags"], "Exam, Week 2")
+
+        cleared = await self.http.patch(page, data={**fields, "tags": ""})
+        self.assertEqual(cleared.status_code, 204)
+        self.assertEqual((await self.http.get(page)).json()["tags"], "")
+        self.assertEqual((await self.http.get("/library.pdf", params={"tag": "Exam"})).status_code, 404)

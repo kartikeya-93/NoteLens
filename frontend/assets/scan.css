@@ -508,6 +508,18 @@ h2 {
   margin-top: 0.7rem;
 }
 
+.page-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-top: 0.5rem;
+}
+
+.page-tags button {
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+
 .page-editor form {
   display: grid;
   gap: 0.65rem;

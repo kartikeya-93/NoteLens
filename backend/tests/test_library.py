@@ -46,10 +46,12 @@ class LibraryTests(unittest.TestCase):
             library = Library(path)
             self.assertEqual(library.image(page_id), b"scan")
             self.assertIsNone(library.original(page_id))
-            library.save(page_id, "Earlier page", "Reference text", b"scan", original=(b"source", "JPEG"))
+            self.assertEqual(library.page(page_id)["tags"], "")
+            library.save(page_id, "Earlier page", "Reference text", b"scan", original=(b"source", "JPEG"), tags="Revision")
             library.save(page_id, "Updated title", "Updated text", b"new scan")
 
             reopened = Library(path)
             self.assertEqual(reopened.original(page_id), (b"source", "JPEG"))
             self.assertEqual(reopened.image(page_id), b"new scan")
             self.assertEqual(reopened.search("updated text")[0]["original_format"], "JPEG")
+            self.assertEqual(reopened.page(page_id)["tags"], "Revision")

@@ -3,6 +3,7 @@ const importDialog = document.querySelector("#import-dialog");
 const importForm = document.querySelector("#import-form");
 const importFiles = document.querySelector("#import-files");
 const importSubject = document.querySelector("#import-subject");
+const importTags = document.querySelector("#import-tags");
 const importOcr = document.querySelector("#import-ocr");
 const importStatus = document.querySelector("#import-status");
 const importQueue = document.querySelector("#import-queue");
@@ -19,6 +20,7 @@ function updateImportControls() {
   const failed = importJobs.some((job) => job.state === "failed");
   importFiles.disabled = importing;
   importSubject.disabled = importing;
+  importTags.disabled = importing;
   importOcr.disabled = importing;
   closeImport.disabled = importing;
   stopImport.hidden = !importing;
@@ -59,7 +61,7 @@ stopImport.addEventListener("click", () => {
   showStatus(importStatus, "Stopping after the current photo.");
 });
 
-async function importPhoto(job, subject, shouldRead) {
+async function importPhoto(job, subject, tags, shouldRead) {
   if (job.savedMessage) {
     showStatus(job.result, "Checking saved page…");
     const existing = await fetch(`/pages/${job.id}`, { cache: "no-store" });
@@ -77,6 +79,7 @@ async function importPhoto(job, subject, shouldRead) {
   const body = new FormData();
   body.append("title", job.title);
   body.append("subject", subject);
+  body.append("tags", tags);
   body.append("scan", scanFile);
   body.append("original", job.photo);
   let textStatus = "";
@@ -108,6 +111,7 @@ importForm.addEventListener("submit", async (event) => {
   if (importing || startImport.disabled) return;
 
   const subject = importSubject.value.trim();
+  const tags = importTags.value.trim();
   const shouldRead = importOcr.checked;
   importing = true;
   stopRequested = false;
@@ -119,7 +123,7 @@ importForm.addEventListener("submit", async (event) => {
       if (stopRequested) break;
       if (job.state === "saved") continue;
       try {
-        await importPhoto(job, subject, shouldRead);
+        await importPhoto(job, subject, tags, shouldRead);
       } catch (error) {
         job.state = "failed";
         showStatus(job.result, error.message, true);

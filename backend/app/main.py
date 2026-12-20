@@ -13,7 +13,7 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 import cv2
-from fastapi import Body, FastAPI, File, Form, HTTPException, Request, Response, UploadFile
+from fastapi import Body, Depends, FastAPI, File, Form, HTTPException, Request, Response, UploadFile
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 import numpy as np
@@ -211,10 +211,18 @@ def read_scan(
     return {"text": text}
 
 
+async def submitted_tags(request: Request, tags: Annotated[str | None, Form(max_length=400)] = None) -> str | None:
+    # A blank field clears the labels. Older clients omit the field and preserve them.
+    if tags is None and "tags" in await request.form():
+        return ""
+    return tags
+
+
 @app.put("/pages/{page_id}", status_code=204)
 def save_page(
     request: Request, page_id: UUID, scan: UploadFile,
     title: Annotated[str, Form(min_length=1, max_length=160)],
+    tags: Annotated[str | None, Depends(submitted_tags)],
     transcript: Annotated[str, Form(max_length=100_000)] = "",
     subject: Annotated[str, Form(max_length=100)] = "",
     original: UploadFile | None = None,
@@ -222,7 +230,7 @@ def save_page(
     title = page_title(title)
     check_png(scan)
     source = read_original(original) if original is not None else None
-    request.app.state.library.save(page_id, title, transcript, scan.file.read(), subject.strip(), source)
+    request.app.state.library.save(page_id, title, transcript, scan.file.read(), subject.strip(), source, tags=tags)
     return Response(status_code=204)
 
 
@@ -230,23 +238,24 @@ def save_page(
 def update_page(
     request: Request, page_id: UUID,
     title: Annotated[str, Form(min_length=1, max_length=160)],
+    tags: Annotated[str | None, Depends(submitted_tags)],
     transcript: Annotated[str, Form(max_length=100_000)] = "",
     subject: Annotated[str, Form(max_length=100)] = "",
 ) -> Response:
-    if not request.app.state.library.update(page_id, page_title(title), subject.strip(), transcript):
+    if not request.app.state.library.update(page_id, page_title(title), subject.strip(), transcript, tags=tags):
         raise HTTPException(404, "Page not found.")
     return Response(status_code=204)
 
 
 @app.get("/pages")
 def list_pages(
-    request: Request, q: str = "", subject: str = "", mode: Literal["keyword", "meaning"] = "keyword",
+    request: Request, q: str = "", subject: str = "", mode: Literal["keyword", "meaning"] = "keyword", tag: str = "",
 ) -> list[dict[str, str]]:
     library = request.app.state.library
     if mode == "keyword" or not q.strip():
-        return library.search(q.strip(), subject.strip())
+        return library.search(q.strip(), subject.strip(), tag)
     try:
-        return search_model().rank(q.strip(), library.search("", subject.strip()))
+        return search_model().rank(q.strip(), library.search("", subject.strip(), tag))
     except (ImportError, FileNotFoundError) as error:
         raise HTTPException(503, "Set up the local semantic search model first.") from error
 
@@ -265,13 +274,14 @@ def replace_saved_scan(
     request: Request, page_id: UUID, scan: UploadFile,
     title: Annotated[str, Form(min_length=1, max_length=160)],
     updated_at: Annotated[str, Form(max_length=40)],
+    tags: Annotated[str | None, Depends(submitted_tags)],
     transcript: Annotated[str, Form(max_length=100_000)] = "",
     subject: Annotated[str, Form(max_length=100)] = "",
 ) -> dict[str, str]:
     title = page_title(title)
     check_png(scan)
     revision = request.app.state.library.replace_scan(
-        page_id, title, subject.strip(), transcript, scan.file.read(), updated_at,
+        page_id, title, subject.strip(), transcript, scan.file.read(), updated_at, tags=tags,
     )
     if revision is None:
         raise HTTPException(409, "The saved page changed or was removed. Reopen it from the library.")
@@ -281,6 +291,11 @@ def replace_saved_scan(
 @app.get("/subjects")
 def list_subjects(request: Request) -> list[str]:
     return request.app.state.library.subjects()
+
+
+@app.get("/tags")
+def list_tags(request: Request) -> list[str]:
+    return request.app.state.library.tags()
 
 
 @app.get("/library.sqlite3")
@@ -364,13 +379,13 @@ def selected_pages_pdf(
 @app.get("/library.pdf")
 def library_pdf(
     request: Request, q: str = "", subject: str = "", mode: Literal["keyword", "meaning"] = "keyword",
-    include_text: bool = False,
+    include_text: bool = False, tag: str = "",
 ) -> Response:
     library = request.app.state.library
     if mode == "meaning" and q.strip():
-        pages = list_pages(request, q, subject, mode)
+        pages = list_pages(request, q, subject, mode, tag)
         images = library.ordered_pdf_pages([page["id"] for page in pages])
     else:
-        images = library.matching_pdf_pages(q.strip(), subject.strip())
+        images = library.matching_pdf_pages(q.strip(), subject.strip(), tag)
     with closing(images) as scans:
         return pdf_attachment(export_scans(scans, include_text=include_text), "notelens-library.pdf")
