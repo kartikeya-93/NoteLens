@@ -287,7 +287,7 @@ form.addEventListener("submit", async (event) => {
     saveShortcut.hidden = false;
     if (suggestedCorners) showStatus(status, "Full photo kept. Review the crop to include all your writing.");
     else if (scanCorners) showStatus(status, "Page cropped and straightened.");
-    else showStatus(status, "Full frame cleaned. Use Adjust crop to choose page corners.");
+    else showStatus(status, "Full photo kept. Use Adjust crop, or retake the photo with all four page corners visible.");
   } catch (error) {
     if (activeScan === controller) showStatus(status, error.message, true);
   } finally {
@@ -334,7 +334,7 @@ const clampUnit = (value) => Math.min(1, Math.max(0, value));
 
 adjustCrop.addEventListener("click", () => {
   if (activeOcr || activeScan || !originalUrl) return;
-  cropPoints = (scanCorners || suggestedCorners || [[0.06, 0.06], [0.94, 0.06], [0.94, 0.94], [0.06, 0.94]])
+  cropPoints = (scanCorners || suggestedCorners || fullFrameCorners)
     .map((point) => [...point]);
   cropPreview.src = originalUrl;
   drawCrop();
