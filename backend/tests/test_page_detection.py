@@ -40,3 +40,27 @@ class PageDetectionTests(unittest.TestCase):
         cv2.putText(photo, "Figure 1", (260, 360), cv2.FONT_HERSHEY_SIMPLEX, 0.9, 46, 2)
 
         self.assertIsNone(detect_page(photo))
+
+    def test_crops_a_notebook_page_next_to_a_spiral_binding(self):
+        photo = np.full((600, 800), 58, dtype=np.uint8)
+        for x in range(0, 800, 28):
+            cv2.line(photo, (x, 0), (x + 130, 600), 103, 7)
+        nearby_surface = np.array([[0, 342], [180, 311], [206, 599], [0, 599]], dtype=np.int32)
+        facing_page = np.array([[169, 458], [744, 475], [768, 599], [180, 599]], dtype=np.int32)
+        cv2.fillConvexPoly(photo, nearby_surface, 157)
+        cv2.fillConvexPoly(photo, facing_page, 174)
+        corners = np.array([[158, 129], [737, 91], [744, 481], [169, 463]], dtype=np.int32)
+        cv2.fillConvexPoly(photo, corners, 196)
+        left, right = corners[3], corners[2]
+        slope = (right[1] - left[1]) / (right[0] - left[0])
+        for x in range(190, 730, 20):
+            y = left[1] + round((x - left[0]) * slope)
+            cv2.ellipse(photo, (x, y + 3), (3, 10), -9, 0, 360, 35, 2)
+        for x in range(198, 721, 27):
+            cv2.line(photo, (x, 140), (x + 13, 455), 172, 1)
+        for y in range(181, 443, 45):
+            cv2.putText(photo, "NOTE 1234", (245, y), cv2.FONT_HERSHEY_SIMPLEX, 0.9, 53, 2)
+
+        result = detect_page(cv2.resize(photo, (1200, 900)))
+        self.assertIsNotNone(result)
+        self.assertLess(np.max(np.linalg.norm(result - corners * 1.5, axis=1)), 12)

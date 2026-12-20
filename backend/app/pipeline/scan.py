@@ -7,6 +7,9 @@ import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
 
+LARGE_PAGE_FRACTION = 0.20
+
+
 @dataclass(frozen=True)
 class ScanResult:
     clean: NDArray[np.uint8]
@@ -53,25 +56,53 @@ def detect_page(gray: NDArray[np.uint8]) -> NDArray[np.float32] | None:
         gray, (max(1, round(width * scale)), max(1, round(height * scale))),
         interpolation=cv2.INTER_AREA,
     )
+    best = find_page_outline(preview)
+    if best is None or cv2.contourArea(best) <= LARGE_PAGE_FRACTION * preview.size:
+        # A faint outline around a larger page should take precedence over small details.
+        paper_region = detect_paper_region(preview)
+        if paper_region is not None:
+            best = paper_region
+    if best is None:
+        best = find_page_outline(preview, coarse=True)
+    if best is None:
+        return None
+    frame_size = np.array(preview.shape[::-1], dtype=np.float32)
+    return best * (np.array([width, height], dtype=np.float32) / frame_size)
+
+
+def find_page_outline(
+    preview: NDArray[np.uint8], *, coarse: bool = False
+) -> NDArray[np.float32] | None:
+    """Find a closed outline, optionally smoothing notebook ruling and binding gaps."""
     preview_height, preview_width = preview.shape
-    blurred = cv2.GaussianBlur(preview, (5, 5), 0)
-    edges = cv2.Canny(blurred, 40, 120)
+    short_edge = min(preview.shape)
+    if coarse:
+        blur_size = max(5, round(short_edge * 0.016) | 1)
+        close_size = max(5, round(short_edge * 0.022) | 1)
+        low_threshold, high_threshold = 15, 45
+        approximation = 0.035
+    else:
+        blur_size = close_size = 5
+        low_threshold, high_threshold = 40, 120
+        approximation = 0.02
+    blurred = cv2.GaussianBlur(preview, (blur_size, blur_size), 0)
+    edges = cv2.Canny(blurred, low_threshold, high_threshold)
     edges = cv2.morphologyEx(
-        edges, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_RECT, (5, 5))
+        edges, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_RECT, (close_size, close_size))
     )
     contours, _ = cv2.findContours(edges, cv2.RETR_LIST, cv2.CHAIN_APPROX_SIMPLE)
-    frame_area = preview_height * preview_width
     frame_size = np.array([preview_width, preview_height], dtype=np.float32)
-    small_page_limit = frame_area * 0.20
-    minimum_area = frame_area * 0.08
+    small_page_limit = preview.size * LARGE_PAGE_FRACTION
+    minimum_area = small_page_limit if coarse else preview.size * 0.08
     best_area = minimum_area
     best = None
 
     for contour in contours:
-        if cv2.contourArea(contour) < minimum_area:
+        contour_area = cv2.contourArea(contour)
+        if contour_area < minimum_area:
             continue
         perimeter = cv2.arcLength(contour, True)
-        polygon = cv2.approxPolyDP(contour, 0.02 * perimeter, True)
+        polygon = cv2.approxPolyDP(contour, approximation * perimeter, True)
         if len(polygon) != 4 or not cv2.isContourConvex(polygon):
             continue
 
@@ -83,33 +114,36 @@ def detect_page(gray: NDArray[np.uint8]) -> NDArray[np.float32] | None:
         if np.any(points < 2) or np.any(points >= frame_size - 2):
             continue
         sides = np.roll(points, -1, axis=0) - points
-        if np.min(np.linalg.norm(sides, axis=1)) < min(preview.shape) * 0.12:
+        if np.min(np.linalg.norm(sides, axis=1)) < short_edge * 0.12:
             continue
 
         points = order_corners(points)
-        if area <= small_page_limit and not has_light_paper_edges(preview, points):
+        if coarse:
+            if not 0.9 <= contour_area / area <= 1.1:
+                continue
+            if np.any(contour < 2) or np.any(contour >= frame_size - 2):
+                continue
+            # The binding borders another page, so three lighter sides are enough.
+            if not has_light_paper_edges(preview, points, required_edges=3):
+                continue
+        elif area <= small_page_limit and not has_light_paper_edges(preview, points):
             continue
         best = points
         best_area = area
-
-    if best_area <= small_page_limit:
-        # A faint outline around a larger page should take precedence over small details.
-        paper_region = detect_paper_region(preview)
-        if paper_region is not None:
-            best = paper_region
-    if best is None:
-        return None
-    return best * (np.array([width, height], dtype=np.float32) / frame_size)
+    return best
 
 
-def has_light_paper_edges(preview: NDArray[np.uint8], points: NDArray[np.float32]) -> bool:
-    """Check for a light interior along all four sides of a small outline."""
+def has_light_paper_edges(
+    preview: NDArray[np.uint8], points: NDArray[np.float32], *, required_edges: int = 4
+) -> bool:
+    """Compare the paper margin with the adjacent background along each side."""
     height, width = preview.shape
     frame_size = np.array([width, height])
     inside_distance = max(3, round(min(preview.shape) * 0.008))
     # Look beyond printed rules for the background while staying near the paper margin inside.
     outside_distance = max(6, round(min(preview.shape) * 0.02))
     positions = np.linspace(0.2, 0.8, 9)[:, None]
+    light_edges = 0
     for start, end in zip(points, np.roll(points, -1, axis=0)):
         side = end - start
         # Clockwise corners put the page on the right of each directed edge.
@@ -123,9 +157,9 @@ def has_light_paper_edges(preview: NDArray[np.uint8], points: NDArray[np.float32
             return False
         interior = preview[inside[:, 1], inside[:, 0]].astype(np.int16)
         exterior = preview[outside[:, 1], outside[:, 0]]
-        if np.median(interior - exterior) < 12:
-            return False
-    return True
+        if np.median(interior - exterior) >= 12:
+            light_edges += 1
+    return light_edges >= required_edges
 
 
 def order_corners(points: NDArray[np.float32]) -> NDArray[np.float32]:
@@ -154,7 +188,7 @@ def detect_paper_region(preview: NDArray[np.uint8]) -> NDArray[np.float32] | Non
 
     for contour in sorted(contours, key=cv2.contourArea, reverse=True):
         area = cv2.contourArea(contour)
-        if area < 0.20 * preview.size:
+        if area < LARGE_PAGE_FRACTION * preview.size:
             break
 
         # A long run against an image edge suggests the page extends out of frame.
