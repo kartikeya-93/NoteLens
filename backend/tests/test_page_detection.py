@@ -3,7 +3,7 @@ import unittest
 import cv2
 import numpy as np
 
-from backend.app.pipeline.scan import detect_page
+from backend.app.pipeline.scan import detect_page, scan_page
 
 
 def low_contrast_photo(corners: list[list[int]]) -> np.ndarray:
@@ -11,6 +11,15 @@ def low_contrast_photo(corners: list[list[int]]) -> np.ndarray:
     cv2.fillConvexPoly(photo, np.array(corners, dtype=np.int32), 123)
     cv2.putText(photo, "NOTES", (90, 160), cv2.FONT_HERSHEY_SIMPLEX, 1.4, 60, 2, cv2.LINE_AA)
     return photo
+
+
+def colored_note_photo() -> tuple[np.ndarray, np.ndarray]:
+    photo = np.empty((650, 850, 3), dtype=np.uint8)
+    photo[:] = (210, 176, 131)
+    corners = np.array([[80, 100], [390, 80], [405, 540], [69, 557]], dtype=np.int32)
+    cv2.fillConvexPoly(photo, corners, (104, 198, 133))
+    cv2.putText(photo, "Lecture notes", (108, 180), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (55, 66, 59), 2)
+    return photo, corners
 
 
 class PageDetectionTests(unittest.TestCase):
@@ -64,3 +73,20 @@ class PageDetectionTests(unittest.TestCase):
         result = detect_page(cv2.resize(photo, (1200, 900)))
         self.assertIsNotNone(result)
         self.assertLess(np.max(np.linalg.norm(result - corners * 1.5, axis=1)), 12)
+
+    def test_crops_a_colored_note_with_faint_grayscale_edges(self):
+        photo, corners = colored_note_photo()
+        self.assertIsNone(detect_page(cv2.cvtColor(photo, cv2.COLOR_BGR2GRAY)))
+
+        result = scan_page(photo)
+        self.assertIsNotNone(result.corners)
+        self.assertLess(np.max(np.linalg.norm(result.corners - corners, axis=1)), 6)
+
+    def test_preserves_two_colored_notes_in_one_photo(self):
+        photo, _ = colored_note_photo()
+        second_note = np.array([[450, 101], [768, 106], [772, 541], [446, 526]], dtype=np.int32)
+        for color in ((104, 198, 133), (178, 139, 227)):
+            with self.subTest(color=color):
+                sample = photo.copy()
+                cv2.fillConvexPoly(sample, second_note, color)
+                self.assertIsNone(scan_page(sample).corners)

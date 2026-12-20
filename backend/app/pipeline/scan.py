@@ -1,5 +1,6 @@
 """The OpenCV baseline for scanning a single notebook page."""
 
+from collections.abc import Iterator
 from dataclasses import dataclass
 
 import cv2
@@ -24,7 +25,7 @@ def scan_page(photo: NDArray[np.uint8], *, corners: ArrayLike | None = None) -> 
         raise ValueError("The photo must be at least 32 pixels wide and tall.")
 
     gray = cv2.cvtColor(photo, cv2.COLOR_BGR2GRAY)
-    page_corners = detect_page(gray) if corners is None else validate_corners(corners, gray.shape)
+    page_corners = detect_page(gray, bgr=photo) if corners is None else validate_corners(corners, gray.shape)
     page = gray if page_corners is None else straighten(gray, page_corners)
     return ScanResult(clean=clean_page(page), corners=page_corners)
 
@@ -48,7 +49,9 @@ def validate_corners(corners: ArrayLike, shape: tuple[int, int]) -> NDArray[np.f
     return page
 
 
-def detect_page(gray: NDArray[np.uint8]) -> NDArray[np.float32] | None:
+def detect_page(
+    gray: NDArray[np.uint8], *, bgr: NDArray[np.uint8] | None = None
+) -> NDArray[np.float32] | None:
     """Find the largest plausible four-sided page in original photo coordinates."""
     height, width = gray.shape
     scale = min(1.0, 1200 / max(gray.shape))
@@ -59,11 +62,14 @@ def detect_page(gray: NDArray[np.uint8]) -> NDArray[np.float32] | None:
     best = find_page_outline(preview)
     if best is None or cv2.contourArea(best) <= LARGE_PAGE_FRACTION * preview.size:
         # A faint outline around a larger page should take precedence over small details.
-        paper_region = detect_paper_region(preview)
+        paper_region = next(paper_regions(preview), None)
         if paper_region is not None:
             best = paper_region
     if best is None:
         best = find_page_outline(preview, coarse=True)
+    if best is None and bgr is not None:
+        color_preview = cv2.resize(bgr, preview.shape[::-1], interpolation=cv2.INTER_AREA)
+        best = detect_colored_paper(color_preview)
     if best is None:
         return None
     frame_size = np.array(preview.shape[::-1], dtype=np.float32)
@@ -169,8 +175,8 @@ def order_corners(points: NDArray[np.float32]) -> NDArray[np.float32]:
     return np.roll(points, -int(np.argmin(points.sum(axis=1))), axis=0)
 
 
-def detect_paper_region(preview: NDArray[np.uint8]) -> NDArray[np.float32] | None:
-    """Find a connected light paper region when its outline has broken edges."""
+def paper_regions(preview: NDArray[np.uint8]) -> Iterator[NDArray[np.float32]]:
+    """Yield connected paper regions in descending size when outlines are incomplete."""
     height, width = preview.shape
     short_edge = min(preview.shape)
     frame_size = np.array([width, height], dtype=np.float32)
@@ -218,8 +224,32 @@ def detect_paper_region(preview: NDArray[np.uint8]) -> NDArray[np.float32] | Non
 
         # Leave room for handwriting beside the rounded corners of the paper.
         center = points.mean(axis=0)
-        return np.clip(center + 1.02 * (points - center), 0, frame_size - 1)
-    return None
+        yield np.clip(center + 1.02 * (points - center), 0, frame_size - 1)
+
+
+def detect_colored_paper(preview: NDArray[np.uint8]) -> NDArray[np.float32] | None:
+    """Use chromatic contrast to find a single sheet with faint grayscale edges."""
+    _, green_red, blue_yellow = cv2.split(cv2.cvtColor(preview, cv2.COLOR_BGR2LAB))
+    regions: list[tuple[NDArray[np.float32], float, bool]] = []
+    for channel in (green_red, blue_yellow):
+        if np.ptp(channel) < 12:
+            continue
+        for contrast in (channel, cv2.bitwise_not(channel)):
+            for points in paper_regions(contrast):
+                regions.append((points, cv2.contourArea(points), has_light_paper_edges(contrast, points)))
+
+    if not regions:
+        return None
+
+    largest, largest_area, _ = max(regions, key=lambda region: region[1])
+    for points, _, _ in regions:
+        overlap, _ = cv2.intersectConvexConvex(largest, points)
+        if overlap < 0.8 * largest_area:
+            # Distinct colored sheets may both be meaningful, so keep the full photo.
+            return None
+
+    confirmed = [(points, area) for points, area, consistent_edges in regions if consistent_edges]
+    return max(confirmed, key=lambda region: region[1])[0] if confirmed else None
 
 
 def straighten(gray: NDArray[np.uint8], corners: NDArray[np.float32]) -> NDArray[np.uint8]:

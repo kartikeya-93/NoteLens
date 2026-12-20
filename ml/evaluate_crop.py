@@ -42,12 +42,12 @@ def main() -> int:
             if sample_id not in labels:
                 continue
             try:
-                rgb = np.asarray(load_photo(ROOT / sample["image_path"]))
-                gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
+                bgr = cv2.cvtColor(np.asarray(load_photo(ROOT / sample["image_path"])), cv2.COLOR_RGB2BGR)
+                gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
                 expected = labels[sample_id]
                 if expected is not None:
                     expected = validate_corners(expected, gray.shape)
-                detected = detect_page(gray)
+                detected = detect_page(gray, bgr=bgr)
                 if expected is None:
                     overlap = None
                     correct = detected is None

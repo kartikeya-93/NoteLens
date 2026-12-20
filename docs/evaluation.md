@@ -11,7 +11,7 @@ Character error rate (CER) is the total number of insertions, deletions, and sub
 | Apple Vision, accurate English | 50.7% | 51.2% | 51 / 5 / 44 |
 | Tesseract 5.5.5, English, PSM 3 | 83.4% | 77.3% | 57 / 5 / 38 |
 
-The reference transcripts contain 27,167 characters after normalization. Cleanup improved Tesseract overall. Apple Vision improved on 51 pages while its aggregate error rose by 0.6 percentage points. Both engines still require substantial correction on this set. Use **Read original photo** to compare an alternative reading alongside the editable transcript.
+The reference transcripts contain 27,167 characters after normalization. Cleanup improved Tesseract overall. Apple Vision improved on 51 pages while its aggregate error rose by 0.6 percentage points. Rerunning both engines on the two scans affected by color fallback left the rounded rates unchanged. Both engines still require substantial correction on this set. Use **Read original photo** to compare an alternative reading alongside the editable transcript.
 
 The benchmark sampled 100 zero-based test rows with `sorted(random.Random(1201).sample(range(16, 172), 100))`. With a manifest containing those photos and reference transcripts, run the following command from the project root.
 
@@ -27,14 +27,16 @@ A crop passes when its polygon has at least 0.85 intersection over union with th
 | --- | --- | --- |
 | Local notebook pilot | 4 of 4 crops and 3 of 3 full frames | Seven photos inspected during development, including the spiral notebook |
 | SmartDoc public sample | 548 of 588 crops | Printed pages from three video sequences with published corner coordinates |
-| GNHK photos held aside for evaluation | 1 of 4 crops and 17 of 21 full frames | 25 handwriting photos with visually approximated corner labels |
+| Initial GNHK crop sample, replayed | 3 of 4 crops and 17 of 21 full frames | 25 handwriting photos that informed the color fallback. The grayscale version passed 1 of 4 crops. |
+| Separate GNHK validation sample | 3 of 3 crops and 20 of 22 full frames | 25 additional handwriting photos labeled before scoring. Both versions passed the same cases. |
 
-The SmartDoc count includes repeated frames from the same three sequences. In the GNHK sample, the detector missed three visible sheets and proposed a crop for four tight shots. When a crop omits something you want to keep, choose **Adjust crop**, then **Use full frame**. [SmartDoc dataset and license](https://zenodo.org/records/1230218)
+The SmartDoc count includes repeated frames from the same three sequences. The color fallback recovered two colored notes with faint grayscale edges. It still missed one white receipt in the initial sample and proposed crops on six photos labeled as full frame across both GNHK samples. When a crop omits something you want to keep, choose **Adjust crop**, then **Use full frame**. [SmartDoc dataset and license](https://zenodo.org/records/1230218)
 
 Use the crop evaluator with the local labels to reproduce the handwriting result.
 
 ```bash
 .venv/bin/python -m ml.evaluate_crop --split holdout --annotations results/public-benchmark/gnhk-crop-corners.json
+.venv/bin/python -m ml.evaluate_crop --split holdout --annotations results/public-benchmark/gnhk-color-validation-corners.json
 ```
 
 ## Meaning search
