@@ -159,6 +159,17 @@ The endpoint returns a PNG and an `X-Page-Detected` header. When the header is
 `false`, the scan keeps the original framing. The API returns each scan
 directly without adding it to the dataset.
 
+### Start with Docker Compose
+
+If Docker Compose is available, run `docker compose up --build` from the
+project root and open [NoteLens](http://127.0.0.1:8000/). The container uses
+Tesseract for OCR and stores the library in the `library` volume. Set
+`NOTELENS_PORT` to use another local port. This library starts separately from
+the one used by the virtual environment.
+
+To set up semantic search in the container, run
+`docker compose run --rm notelens python -m ml.download_search_model`.
+
 ## Compare OCR before and after cleanup
 
 On macOS with Swift installed, add matching transcripts to

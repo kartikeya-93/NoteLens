@@ -1,0 +1,10 @@
+services:
+  notelens:
+    build: .
+    ports:
+      - "127.0.0.1:${NOTELENS_PORT:-8000}:8000"
+    volumes:
+      - library:/app/results
+
+volumes:
+  library:

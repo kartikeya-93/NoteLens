@@ -1,0 +1,13 @@
+*
+!backend/
+!backend/app/
+!backend/app/**
+!backend/requirements.txt
+!backend/requirements-semantic.txt
+!frontend/
+!frontend/**
+!ml/
+!ml/requirements.txt
+!ml/download_search_model.py
+**/__pycache__
+**/*.pyc
