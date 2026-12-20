@@ -39,6 +39,8 @@ def character_edits(reference: str, recognized: str) -> int:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--manifest", type=Path, default=MANIFEST_PATH,
+                        help="Use a separate set of samples with project-relative or absolute paths")
     parser.add_argument("--split", choices=("train", "holdout", "uncoded"))
     default_engine = "vision" if sys.platform == "darwin" else "tesseract"
     parser.add_argument("--engine", choices=(*ENGINE_LABELS, "both"), default=default_engine)
@@ -46,7 +48,7 @@ def main() -> int:
     engines = list(ENGINE_LABELS) if args.engine == "both" else [args.engine]
 
     try:
-        with MANIFEST_PATH.open(newline="", encoding="utf-8") as manifest:
+        with args.manifest.open(newline="", encoding="utf-8") as manifest:
             samples = [
                 row for row in csv.DictReader(manifest)
                 if row["ground_truth_path"] and (args.split is None or row["split"] == args.split)

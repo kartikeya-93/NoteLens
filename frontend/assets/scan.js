@@ -51,6 +51,7 @@ const cropStatus = document.querySelector("#crop-status");
 const cropHandles = [...document.querySelectorAll(".crop-handle")];
 const cancelCrop = document.querySelector("#cancel-crop");
 const applyCrop = document.querySelector("#apply-crop");
+const useFullFrame = document.querySelector("#use-full-frame");
 let scanCorners = null;
 let cropPoints = [];
 let manualCorners = null;
@@ -328,20 +329,21 @@ cropDialog.addEventListener("cancel", (event) => {
   if (activeScan) event.preventDefault();
 });
 
-applyCrop.addEventListener("click", async () => {
+async function applyPageCorners(points, confirmation) {
   if (activeScan || !selectedPhoto) return;
   const controller = new AbortController();
   activeScan = controller;
   applyCrop.disabled = true;
   cancelCrop.disabled = true;
+  useFullFrame.disabled = true;
   cropHandles.forEach((handle) => { handle.disabled = true; });
-  showStatus(cropStatus, "Applying crop…");
+  showStatus(cropStatus, "Updating scan…");
   try {
-    const { png, headers } = await requestScan(selectedPhoto, cropPoints, rotation, controller.signal);
+    const { png, headers } = await requestScan(selectedPhoto, points, rotation, controller.signal);
     if (activeScan !== controller) return;
-    manualCorners = cropPoints;
+    manualCorners = points;
     displayScan(png, headers);
-    showStatus(status, "Manual crop applied.");
+    showStatus(status, confirmation);
     showStatus(saveStatus, "");
     cropDialog.close();
   } catch (error) {
@@ -350,8 +352,14 @@ applyCrop.addEventListener("click", async () => {
     if (activeScan === controller) activeScan = null;
     applyCrop.disabled = false;
     cancelCrop.disabled = false;
+    useFullFrame.disabled = false;
     cropHandles.forEach((handle) => { handle.disabled = false; });
   }
+}
+
+applyCrop.addEventListener("click", () => applyPageCorners(cropPoints, "Manual crop applied."));
+useFullFrame.addEventListener("click", () => {
+  applyPageCorners([[0, 0], [1, 0], [1, 1], [0, 1]], "Full frame restored.");
 });
 
 readText.addEventListener("click", async () => {

@@ -7,34 +7,92 @@ const cameraStatus = document.querySelector("#camera-status");
 const closeCamera = document.querySelector("#close-camera");
 const capturePhoto = document.querySelector("#capture-photo");
 const cameraSample = document.createElement("canvas");
-cameraSample.width = 160;
-cameraSample.height = 120;
 const cameraSampleContext = cameraSample.getContext("2d", { willReadFrequently: true });
 
 let cameraAttempt = null;
 let cameraStream = null;
 let cameraTimer = null;
 
+function pageTouchesFrame(luminance, width, height, brightness) {
+  const light = Math.max(110, brightness - 32);
+  const visited = new Uint8Array(luminance.length);
+  const queue = new Int32Array(luminance.length);
+
+  for (let seed = 0; seed < luminance.length; seed++) {
+    if (visited[seed] || luminance[seed] < light) continue;
+    let size = 0;
+    function enqueue(pixel) {
+      if (visited[pixel] || luminance[pixel] < light) return;
+      visited[pixel] = 1;
+      queue[size++] = pixel;
+    }
+
+    const borders = { left: 0, right: 0, top: 0, bottom: 0 };
+    let left = width;
+    let right = 0;
+    let top = height;
+    let bottom = 0;
+    enqueue(seed);
+    for (let head = 0; head < size; head++) {
+      const pixel = queue[head];
+      const x = pixel % width;
+      const y = Math.floor(pixel / width);
+      left = Math.min(left, x);
+      right = Math.max(right, x);
+      top = Math.min(top, y);
+      bottom = Math.max(bottom, y);
+      if (x === 0) borders.left++;
+      else enqueue(pixel - 1);
+      if (x === width - 1) borders.right++;
+      else enqueue(pixel + 1);
+      if (y === 0) borders.top++;
+      else enqueue(pixel - width);
+      if (y === height - 1) borders.bottom++;
+      else enqueue(pixel + width);
+    }
+
+    const regionWidth = right - left + 1;
+    const regionHeight = bottom - top + 1;
+    // Require a large, nearly rectangular light region and some visible background.
+    if (size < 0.15 * luminance.length || size > 0.90 * luminance.length
+      || regionWidth < 0.30 * width || regionHeight < 0.30 * height
+      || size < 0.65 * regionWidth * regionHeight) continue;
+    if (Math.max(borders.left, borders.right) >= 0.18 * height
+      || Math.max(borders.top, borders.bottom) >= 0.18 * width) return true;
+  }
+  return false;
+}
+
 function frameWarning(pixels, width, height) {
   const luminance = new Float32Array(width * height);
-  let brightness = 0;
   for (let i = 0; i < luminance.length; i++) {
     const offset = i * 4;
     luminance[i] = 0.2126 * pixels[offset] + 0.7152 * pixels[offset + 1] + 0.0722 * pixels[offset + 2];
-    brightness += luminance[i];
   }
-  if (brightness / luminance.length < 55) return "The photo looks dark. Add light if you can.";
 
+  // Judge lighting and detail in the central part of the frame, where the notes sit.
+  const left = Math.max(1, Math.floor(width * 0.15));
+  const top = Math.max(1, Math.floor(height * 0.15));
+  const right = width - left;
+  const bottom = height - top;
+  const sampleArea = (right - left) * (bottom - top);
+  let brightness = 0;
   let edgeEnergy = 0;
-  for (let y = 1; y < height - 1; y++) {
-    for (let x = 1; x < width - 1; x++) {
+  for (let y = top; y < bottom; y++) {
+    for (let x = left; x < right; x++) {
       const i = y * width + x;
+      brightness += luminance[i];
       const detail = luminance[i - 1] + luminance[i + 1]
         + luminance[i - width] + luminance[i + width] - 4 * luminance[i];
       edgeEnergy += detail * detail;
     }
   }
-  if (edgeEnergy / ((width - 2) * (height - 2)) < 24) {
+  const average = brightness / sampleArea;
+  if (average < 55) return "The photo looks dark. Add light if you can.";
+  if (pageTouchesFrame(luminance, width, height, average)) {
+    return "The page may be cut off. Move back until all edges are visible.";
+  }
+  if (edgeEnergy / sampleArea < 24) {
     return "Fine detail is hard to see. Hold steady or move closer.";
   }
   return "";
@@ -43,11 +101,13 @@ function frameWarning(pixels, width, height) {
 function checkCameraFrame() {
   if (cameraPreview.readyState < 2) return;
   const { videoWidth: width, videoHeight: height } = cameraPreview;
-  const { width: sampleWidth, height: sampleHeight } = cameraSample;
-  cameraSampleContext.drawImage(
-    cameraPreview, width * 0.15, height * 0.15, width * 0.7, height * 0.7,
-    0, 0, sampleWidth, sampleHeight,
-  );
+  const scale = 160 / Math.max(width, height);
+  const sampleWidth = Math.round(width * scale);
+  const sampleHeight = Math.round(height * scale);
+  if (Math.min(sampleWidth, sampleHeight) < 3) return;
+  if (cameraSample.width !== sampleWidth) cameraSample.width = sampleWidth;
+  if (cameraSample.height !== sampleHeight) cameraSample.height = sampleHeight;
+  cameraSampleContext.drawImage(cameraPreview, 0, 0, sampleWidth, sampleHeight);
   const pixels = cameraSampleContext.getImageData(0, 0, sampleWidth, sampleHeight).data;
   const message = frameWarning(pixels, sampleWidth, sampleHeight);
   if (message !== cameraStatus.textContent) showStatus(cameraStatus, message);

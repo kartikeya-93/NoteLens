@@ -1,0 +1,42 @@
+{
+  "pages": [
+    {"title": "Cellular respiration", "subject": "Biology", "transcript": "Cells break down glucose during glycolysis. In aerobic respiration, oxygen accepts electrons at the end of the mitochondrial electron transport chain, allowing ATP production."},
+    {"title": "Photosynthesis", "subject": "Biology", "transcript": "Chloroplasts use light energy to make sugars from carbon dioxide and water. Oxygen is released when water splits in the light-dependent reactions."},
+    {"title": "Osmosis", "subject": "Biology", "transcript": "A selectively permeable membrane lets water pass. Water moves toward a solution with a higher concentration of solutes, changing cell volume."},
+    {"title": "Diffusion", "subject": "Biology", "transcript": "Molecules spread from higher concentration to lower concentration through random motion. This process can occur without a membrane."},
+    {"title": "Conditional probability", "subject": "Mathematics", "transcript": "Bayes' theorem updates the probability of a hypothesis after observing evidence. It combines the prior probability with the likelihood of the evidence."},
+    {"title": "Binomial trials", "subject": "Mathematics", "transcript": "The binomial distribution models the number of successes across a fixed number of independent trials, each having the same probability of success."},
+    {"title": "Linear regression", "subject": "Mathematics", "transcript": "Least squares fits a line by minimizing the sum of squared vertical residuals between observed values and predicted values."},
+    {"title": "Correlation", "subject": "Mathematics", "transcript": "Pearson's coefficient measures the direction and strength of a linear association. A strong association does not establish causation."},
+    {"title": "Mechanical waves", "subject": "Physics", "transcript": "A sound wave is a vibration that transfers energy through matter. Sound cannot travel through empty space because no particles are available to vibrate."},
+    {"title": "Electromagnetic waves", "subject": "Physics", "transcript": "Oscillating electric and magnetic fields can travel through a vacuum. Radio signals, visible light, and X-rays are examples."},
+    {"title": "Momentum", "subject": "Physics", "transcript": "Linear momentum is mass multiplied by velocity. Total momentum stays constant for a system experiencing no net external force."},
+    {"title": "Kinetic energy", "subject": "Physics", "transcript": "The energy of motion is one half the mass multiplied by the square of speed. In an inelastic collision some of this energy becomes heat or deformation."},
+    {"title": "Demand elasticity", "subject": "Economics", "transcript": "Price elasticity of demand measures the percentage change in quantity demanded divided by the percentage change in price. Close substitutes usually increase responsiveness."},
+    {"title": "Market equilibrium", "subject": "Economics", "transcript": "Equilibrium occurs at the intersection of supply and demand, where the quantity offered equals the quantity buyers want at the prevailing price."},
+    {"title": "Opportunity cost", "subject": "Economics", "transcript": "The opportunity cost of a choice is the value of the next-best alternative given up. Time, enjoyment, and money can all matter."},
+    {"title": "Sunk cost", "subject": "Economics", "transcript": "A sunk cost has already been incurred and cannot be recovered. Future choices should depend on future costs and benefits."}
+  ],
+  "queries": [
+    {"text": "What happens to oxygen when a cell gets energy from sugar?", "expected_title": "Cellular respiration"},
+    {"text": "How do plants turn sunshine into food?", "expected_title": "Photosynthesis"},
+    {"text": "Why does a cell shrink when placed in a salty solution?", "expected_title": "Osmosis"},
+    {"text": "Why does perfume spread across a room?", "expected_title": "Diffusion"},
+    {"text": "How should I revise my belief when new evidence comes in?", "expected_title": "Conditional probability"},
+    {"text": "How many heads should I expect if I flip the same coin repeatedly?", "expected_title": "Binomial trials"},
+    {"text": "How can I fit a straight line to scattered points?", "expected_title": "Linear regression"},
+    {"text": "Does a relationship between two measurements prove that one caused the other?", "expected_title": "Correlation"},
+    {"text": "Why can't the crew hear a noise outside their spaceship?", "expected_title": "Mechanical waves"},
+    {"text": "How can a spacecraft send a radio message through empty space?", "expected_title": "Electromagnetic waves"},
+    {"text": "What quantity stays the same when two objects collide in isolation?", "expected_title": "Momentum"},
+    {"text": "What happens to the energy of a moving car when it doubles its speed?", "expected_title": "Kinetic energy"},
+    {"text": "How strongly will customers react to a more expensive product?", "expected_title": "Demand elasticity"},
+    {"text": "What price balances what sellers offer with what shoppers buy?", "expected_title": "Market equilibrium"},
+    {"text": "What is the value of the best thing I gave up by choosing this option?", "expected_title": "Opportunity cost"},
+    {"text": "Should a nonrefundable payment affect what I decide now?", "expected_title": "Sunk cost"},
+    {"text": "electron transport chain", "expected_title": "Cellular respiration"},
+    {"text": "Pearson's coefficient", "expected_title": "Correlation"},
+    {"text": "net external force", "expected_title": "Momentum"},
+    {"text": "next-best alternative", "expected_title": "Opportunity cost"}
+  ]
+}
