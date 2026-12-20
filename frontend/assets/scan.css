@@ -91,6 +91,19 @@ input {
   padding-block: clamp(1.9rem, 5vw, 3.8rem);
 }
 
+.workspace-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  margin-bottom: 1.35rem;
+}
+
+.workspace-heading h1 {
+  margin: 0;
+}
+
 h1 {
   margin: 0 0 1.35rem;
   font-size: clamp(1.8rem, 4vw, 3rem);
@@ -393,6 +406,68 @@ h2 {
 
 #pdf-selection-status:not(:empty) {
   margin: 0.65rem 0.95rem;
+}
+
+#import-dialog {
+  width: min(36rem, calc(100% - 1rem));
+}
+
+#import-form {
+  display: grid;
+  gap: 0.55rem;
+  margin-top: 0.8rem;
+}
+
+#import-files,
+#import-subject {
+  min-width: 0;
+  width: 100%;
+}
+
+#import-subject {
+  padding: 0.6rem;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+}
+
+.import-option {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin-block-start: 0.35rem;
+}
+
+#import-queue {
+  max-height: 32vh;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+}
+
+#import-queue li {
+  display: grid;
+  gap: 0.15rem;
+  padding: 0.55rem 0;
+  border-bottom: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+
+#import-queue strong {
+  font-size: 0.9rem;
+}
+
+#import-queue span {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+#import-queue [data-error] {
+  color: #9c2929;
+}
+
+#import-dialog .crop-actions {
+  flex-wrap: wrap;
 }
 
 #library-pages li:last-child {

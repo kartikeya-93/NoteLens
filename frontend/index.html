@@ -11,6 +11,7 @@
     <link rel="stylesheet" href="/assets/scan.css">
     <script src="/assets/pdf-selection.js" defer></script>
     <script src="/assets/scan.js" defer></script>
+    <script src="/assets/batch-import.js" defer></script>
     <script src="/assets/camera.js" defer></script>
     <script src="/assets/install.js" defer></script>
   </head>
@@ -26,7 +27,10 @@
     </header>
 
     <main class="shell workspace">
-      <h1>Scan a notebook page</h1>
+      <div class="workspace-heading">
+        <h1>Scan a notebook page</h1>
+        <button class="button button-secondary" id="open-import" type="button">Import multiple photos</button>
+      </div>
       <p class="connection-status" id="connection-status" role="status" hidden>
         Offline. Connect to the NoteLens server to scan or open saved pages.
       </p>
@@ -138,6 +142,26 @@
         </div>
       </section>
       <datalist id="subject-options"></datalist>
+      <dialog class="workspace-dialog" id="import-dialog" aria-labelledby="import-title">
+        <h2 id="import-title">Import notebook photos</h2>
+        <form id="import-form">
+          <label for="import-files">Photos</label>
+          <input id="import-files" type="file" multiple
+            accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif">
+          <label for="import-subject">Subject</label>
+          <input id="import-subject" list="subject-options" maxlength="100" placeholder="Optional">
+          <label class="import-option">
+            <input id="import-ocr" type="checkbox"> Read text during import
+          </label>
+          <p class="status" id="import-status" role="status"></p>
+          <ul id="import-queue" aria-label="Import results" hidden></ul>
+          <div class="crop-actions">
+            <button class="button button-secondary" id="close-import" type="button">Close</button>
+            <button class="button button-secondary" id="stop-import" type="button" hidden>Stop after current</button>
+            <button class="button button-primary" id="start-import" type="submit" disabled>Import and save</button>
+          </div>
+        </form>
+      </dialog>
       <dialog class="workspace-dialog" id="camera-dialog" aria-labelledby="camera-title">
         <h2 id="camera-title">Capture a notebook page</h2>
         <p>Keep all four page corners inside the guide.</p>

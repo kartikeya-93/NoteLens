@@ -97,6 +97,11 @@ Open [NoteLens](http://127.0.0.1:8000/), choose or drop a photo, and click
 **Scan photo**. Compare the original with the result, then use **Download PNG**
 to save it. Uploads can be up to 20 MiB and 25 megapixels.
 
+Use **Import multiple photos** to scan and save several photos under one
+optional subject. Each page takes its title from the filename. Select
+**Read text during import** if you want an OCR draft for each page. The
+importer shows which photos were saved and lets you retry failed files.
+
 **Use camera** opens a live preview on localhost or over HTTPS when camera
 access is available. It checks for low light and low detail while you frame
 the page. Other browsers can use their built-in camera picker when supported.
