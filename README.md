@@ -176,3 +176,26 @@ readings and their character error rates. The
 score divides the total character edits by the total number of reference
 characters after collapsing whitespace. Case and punctuation count.
 Pass `--split holdout` to score only the pages assigned to that split.
+
+## Measure automatic cropping
+
+In the local `data/page_corners.json`, map each labeled manifest sample ID to
+four pixel coordinates in top-left, top-right, bottom-right, bottom-left order.
+Use `null` for a photo you expect to remain full-frame, such as a clipped page.
+The coordinates refer to the photo after its orientation metadata is applied.
+
+```json
+{
+  "page-001": [[120, 80], [1100, 100], [1150, 1550], [100, 1530]],
+  "page-002": null
+}
+```
+
+```bash
+.venv/bin/python -m ml.evaluate_crop
+```
+
+A crop passes when the predicted and annotated polygons have an
+intersection-over-union of at least 0.85. The report counts full-frame results
+separately and includes the per-page overlap. Use `--split holdout` once you
+have labeled photos that were kept aside during tuning.

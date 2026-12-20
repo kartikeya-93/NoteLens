@@ -1,6 +1,7 @@
 data/raw/*
 data/ground_truth/*
 data/dataset.csv
+data/page_corners.json
 !data/raw/.gitkeep
 !data/ground_truth/.gitkeep
 .DS_Store
