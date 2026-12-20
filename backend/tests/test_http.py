@@ -1,0 +1,86 @@
+from io import BytesIO
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import patch
+from uuid import uuid4
+
+import httpx
+from PIL import Image, ImageDraw
+
+from backend.app.main import app
+from backend.app.services.library import Library
+
+
+def photo_png() -> bytes:
+    image = Image.new("RGB", (480, 560), "#272423")
+    draw = ImageDraw.Draw(image)
+    draw.polygon([(105, 85), (390, 65), (420, 475), (65, 505)], fill="white")
+    draw.text((160, 180), "Graph theory", fill="black")
+    stream = BytesIO()
+    image.save(stream, format="PNG")
+    return stream.getvalue()
+
+
+class HttpTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.directory = Path(self.enterContext(TemporaryDirectory()))
+        path = self.directory / "active.sqlite3"
+        self.enterContext(patch.dict("os.environ", {"NOTELENS_LIBRARY_PATH": str(path), "NOTELENS_OCR_ENGINE": "tesseract"}))
+        await self.enterAsyncContext(app.router.lifespan_context(app))
+        self.http = await self.enterAsyncContext(httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app),
+            base_url="http://testserver",
+        ))
+        self.original = photo_png()
+
+    async def scan(self, **fields):
+        return await self.http.post(
+            "/scan", data=fields, files={"photo": ("photo.png", self.original, "image/png")},
+        )
+
+    async def test_scan_preview_rotation_and_manual_crop(self):
+        image = await self.http.post("/preview", files={"photo": ("photo.png", self.original, "image/png")})
+        self.assertEqual(image.status_code, 200)
+        self.assertEqual(Image.open(BytesIO(image.content)).size, (480, 560))
+
+        scan = await self.scan()
+        self.assertEqual(scan.status_code, 200)
+        self.assertEqual(scan.headers["X-Page-Detected"], "true")
+        turned = await self.scan(rotation="90")
+        self.assertEqual(turned.status_code, 200)
+        expected = Image.open(BytesIO(scan.content)).transpose(Image.Transpose.ROTATE_270)
+        self.assertEqual(Image.open(BytesIO(turned.content)).tobytes(), expected.tobytes())
+
+        manual = await self.scan(corners="[[0.2,0.15],[0.8,0.15],[0.8,0.85],[0.2,0.85]]")
+        self.assertEqual(manual.status_code, 200)
+        self.assertEqual(manual.headers["X-Page-Detected"], "false")
+        self.assertIn("X-Page-Corners", manual.headers)
+        invalid = await self.scan(corners="[[0,0],[1,1],[1,0],[0,1]]")
+        self.assertEqual(invalid.status_code, 422)
+
+    async def test_library_keeps_images_and_can_export_and_back_up(self):
+        scan = await self.scan()
+        page_id = uuid4()
+        path = f"/pages/{page_id}"
+        saved = await self.http.put(
+            path, data={"title": "Lecture", "subject": "Math", "transcript": "Edges connect vertices."},
+            files={"scan": ("scan.png", scan.content, "image/png"),
+                   "original": ("original.png", self.original, "image/png")},
+        )
+        self.assertEqual(saved.status_code, 204)
+        found = await self.http.get("/pages", params={"q": "VERTICES", "subject": "math"})
+        self.assertEqual([page["id"] for page in found.json()], [str(page_id)])
+        self.assertEqual((await self.http.get(f"{path}/original")).content, self.original)
+        self.assertEqual((await self.http.get(f"{path}/image")).content, scan.content)
+        pdf = await self.http.get("/library.pdf", params={"subject": "Math"})
+        self.assertEqual(pdf.headers["content-type"], "application/pdf")
+        self.assertTrue(pdf.content.startswith(b"%PDF"))
+
+        backup = await self.http.get("/library.sqlite3")
+        self.assertEqual(backup.status_code, 200)
+        backup_path = self.directory / "backup.sqlite3"
+        backup_path.write_bytes(backup.content)
+        self.assertEqual((await self.http.delete(path)).status_code, 204)
+        self.assertEqual((await self.http.get(f"{path}/image")).status_code, 404)
+        self.assertEqual(Library(backup_path).original(page_id), (self.original, "PNG"))

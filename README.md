@@ -170,6 +170,16 @@ the one used by the virtual environment.
 To set up semantic search in the container, run
 `docker compose run --rm notelens python -m ml.download_search_model`.
 
+## Run the tests
+
+```bash
+.venv/bin/python -m pip install -r backend/requirements-test.txt
+.venv/bin/python -m unittest discover -s backend/tests -v
+```
+
+The HTTP tests use generated photos and a temporary library, independent of
+your saved notes and OCR model setup.
+
 ## Compare OCR before and after cleanup
 
 On macOS with Swift installed, add matching transcripts to
@@ -210,3 +220,20 @@ A crop passes when the predicted and annotated polygons have an
 intersection-over-union of at least 0.85. The report counts full-frame results
 separately and includes the per-page overlap. Use `--split holdout` once you
 have labeled photos that were kept aside during tuning.
+
+### Local pilot
+
+The detector passed all three expected crops at the 0.85 overlap threshold.
+Their mean overlap was 0.938 against approximate hand-labeled corners. It
+kept the full frame for the two-page spread and the clipped page. These five
+photos informed development and are separate from a future holdout set.
+
+| OCR engine | Original character error | Cleaned character error |
+| --- | ---: | ---: |
+| Apple Vision | 20.6% | 21.1% |
+| Tesseract 5.5.5, English, PSM 3 | 68.6% | 55.7% |
+
+The OCR result uses one verified handwritten transcript. A separate retrieval
+check used sample notes to confirm that meaning search can return a relevant
+page without an exact phrase match. Neither pilot establishes performance
+across a full dataset.
