@@ -72,7 +72,8 @@ smoothing fine detail around broken edges. It checks the contrast around the
 outline to avoid cropping to printed boxes inside a page. Color contrast can
 recover paper with faint grayscale edges. For large, straight-on pages, the
 scanner can also join faint edge segments. When the page boundary is uncertain,
-NoteLens keeps the original framing and still applies cleanup.
+or several lines of writing appear outside the crop, NoteLens keeps the original
+framing and still applies cleanup.
 
 Use `--rotate 90`, `--rotate 180`, or `--rotate 270` to turn a finished scan
 clockwise. To straighten a page manually, supply its four corners as pixel
@@ -120,8 +121,9 @@ library access still require the NoteLens server. The browser caches only
 the interface files.
 
 Use **Adjust crop** to move the four page corners with a pointer or the arrow
-keys, then click **Apply crop**. Choose **Use full frame** to restore the entire
-photo while keeping cleanup and rotation. For formats the browser can't preview,
+keys, then click **Apply crop**. After a crop, choose **Restore full photo** from
+the preview to restore the entire photo while keeping cleanup and rotation.
+For formats the browser can't preview,
 such as HEIC on some browsers, NoteLens generates a preview locally on the server.
 Transcript edits stay in place. Save again to update an existing library entry.
 Use **Rotate right** to turn the cleaned scan by 90 degrees while keeping its

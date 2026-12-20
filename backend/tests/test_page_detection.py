@@ -23,6 +23,22 @@ def colored_note_photo() -> tuple[np.ndarray, np.ndarray]:
 
 
 class PageDetectionTests(unittest.TestCase):
+    def test_preserves_writing_on_the_shadowed_half_of_a_page(self):
+        photo = np.full((720, 1000, 3), 62, dtype=np.uint8)
+        cv2.rectangle(photo, (75, 55), (999, 675), (157, 157, 157), -1)
+        cv2.rectangle(photo, (75, 55), (490, 675), (227, 227, 227), -1)
+        for row in range(8):
+            for x, text in ((105, "Notes from class"), (545, "More notes on the same sheet")):
+                cv2.putText(photo, text, (x, 120 + row * 63), cv2.FONT_HERSHEY_SIMPLEX,
+                            0.75, (55, 55, 55), 2, cv2.LINE_AA)
+
+        for rotated in (False, True):
+            with self.subTest(rotated=rotated):
+                frame = cv2.rotate(photo, cv2.ROTATE_90_CLOCKWISE) if rotated else photo
+                scan = scan_page(frame)
+                self.assertIsNone(scan.corners)
+                self.assertEqual(scan.clean.shape, frame.shape[:2])
+
     def test_crops_a_page_with_weak_edges(self):
         corners = [[54, 68], [319, 51], [347, 418], [34, 433]]
         result = detect_page(low_contrast_photo(corners))

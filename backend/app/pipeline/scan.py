@@ -76,10 +76,68 @@ def detect_page(
         best = detect_colored_paper(color_preview)
     if best is None:
         best = find_faint_outline(preview)
-    if best is None:
+    if best is None or crop_excludes_ink(preview, best):
         return None
     frame_size = np.array(preview.shape[::-1], dtype=np.float32)
     return best * (np.array([width, height], dtype=np.float32) / frame_size)
+
+
+def crop_excludes_ink(preview: NDArray[np.uint8], points: NDArray[np.float32]) -> bool:
+    """Reject a crop that would remove a substantial amount of writing on light paper."""
+    short_edge = min(preview.shape)
+    inside = np.zeros_like(preview)
+    cv2.fillConvexPoly(inside, np.rint(points).astype(np.int32), 255)
+    kernel_size = max(3, round(short_edge * 0.026) | 1)
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (kernel_size, kernel_size))
+    background = cv2.morphologyEx(preview, cv2.MORPH_CLOSE, kernel)
+    typical_paper = np.percentile(background[inside != 0], 60)
+    ink = (cv2.subtract(background, preview) >= 28) & (background >= max(95, 0.62 * typical_paper))
+    # Ignore the actual crop line. A shadow or binding along it can resemble ink.
+    outside = cv2.dilate(inside, kernel) == 0
+    padded_inside = cv2.erode(inside, kernel) != 0
+    _, _, stats, centers = cv2.connectedComponentsWithStats(ink.astype(np.uint8))
+    _, _, widths, heights, areas = stats[1:].T
+    textlike = (
+        (areas >= max(4, short_edge * short_edge * 0.000008))
+        & (np.minimum(widths, heights) >= 2)
+        & (np.maximum(widths, heights) <= short_edge * 0.06)
+        & (np.maximum(widths, heights) <= 5 * np.minimum(widths, heights))
+    )
+    x, y = centers[1:][textlike].astype(int).T
+    kept = padded_inside[y, x]
+    removed = outside[y, x]
+    minimum_strokes = max(20, 0.32 * np.count_nonzero(kept))
+    if np.count_nonzero(removed) < minimum_strokes:
+        return False
+
+    # Compare stroke sizes and favor smooth paper over textures such as wood or cloth.
+    stroke_areas = areas[textlike]
+    minimum_area = max(8, 0.55 * np.median(stroke_areas[kept])) if np.any(kept) else 8
+    backdrop = background.astype(np.float32)
+    window = max(5, round(short_edge * 0.035) | 1)
+    average = cv2.blur(backdrop, (window, window))
+    variance = cv2.blur(backdrop ** 2, (window, window)) - average ** 2
+    removed &= (stroke_areas >= minimum_area) & (variance[y, x] < 8 ** 2)
+    return np.count_nonzero(removed) >= minimum_strokes and has_ink_rows(x[removed], y[removed], short_edge)
+
+
+def has_ink_rows(x: NDArray[np.int_], y: NDArray[np.int_], short_edge: int) -> bool:
+    """Look for several separated lines of ink, allowing a sideways photo."""
+    row_tolerance = max(2, round(short_edge * 0.009))
+    for line_axis, row_axis in ((x, y), (y, x)):
+        candidates = []
+        for center in np.unique(row_axis):
+            row = np.abs(row_axis - center) <= row_tolerance
+            count = np.count_nonzero(row)
+            if count >= 5 and np.ptp(line_axis[row]) >= 0.15 * short_edge:
+                candidates.append((count, center))
+        accepted = []
+        for _, center in sorted(candidates, reverse=True):
+            if all(abs(center - other) > 2 * row_tolerance for other in accepted):
+                accepted.append(center)
+                if len(accepted) == 3:
+                    return True
+    return False
 
 
 def find_page_outline(

@@ -60,6 +60,8 @@ const cropHandles = [...document.querySelectorAll(".crop-handle")];
 const cancelCrop = document.querySelector("#cancel-crop");
 const applyCrop = document.querySelector("#apply-crop");
 const useFullFrame = document.querySelector("#use-full-frame");
+const restoreFullFrame = document.querySelector("#restore-full-frame");
+const fullFrameCorners = [[0, 0], [1, 0], [1, 1], [0, 1]];
 let scanCorners = null;
 let cropPoints = [];
 let manualCorners = null;
@@ -95,6 +97,8 @@ function clearScan() {
   rotateScan.disabled = false;
   adjustCrop.hidden = true;
   adjustCrop.disabled = false;
+  restoreFullFrame.hidden = true;
+  restoreFullFrame.disabled = false;
   pageId = null;
   savePage.hidden = true;
   pageSubject.value = "";
@@ -128,6 +132,9 @@ function displayScan(png, headers) {
   cleanedPlaceholder.hidden = true;
   download.href = scanUrl;
   adjustCrop.hidden = original.hidden;
+  restoreFullFrame.hidden = !scanCorners || scanCorners.every(
+    (point, index) => point[0] === fullFrameCorners[index][0] && point[1] === fullFrameCorners[index][1],
+  );
   rotateScan.hidden = false;
 }
 
@@ -344,14 +351,16 @@ cropDialog.addEventListener("cancel", (event) => {
 });
 
 async function applyPageCorners(points, confirmation) {
-  if (activeScan || !selectedPhoto) return;
+  if (activeScan || activeOcr || !selectedPhoto) return;
+  const message = cropDialog.open ? cropStatus : status;
   const controller = new AbortController();
   activeScan = controller;
   applyCrop.disabled = true;
   cancelCrop.disabled = true;
   useFullFrame.disabled = true;
+  restoreFullFrame.disabled = true;
   cropHandles.forEach((handle) => { handle.disabled = true; });
-  showStatus(cropStatus, "Updating scan…");
+  showStatus(message, "Updating scan…");
   try {
     const { png, headers } = await requestScan(selectedPhoto, points, rotation, controller.signal);
     if (activeScan !== controller) return;
@@ -359,22 +368,24 @@ async function applyPageCorners(points, confirmation) {
     displayScan(png, headers);
     showStatus(status, confirmation);
     showStatus(saveStatus, "");
-    cropDialog.close();
+    if (cropDialog.open) cropDialog.close();
+    else if (!adjustCrop.hidden) adjustCrop.focus();
   } catch (error) {
-    if (activeScan === controller) showStatus(cropStatus, error.message, true);
+    if (activeScan === controller) showStatus(message, error.message, true);
   } finally {
     if (activeScan === controller) activeScan = null;
     applyCrop.disabled = false;
     cancelCrop.disabled = false;
     useFullFrame.disabled = false;
+    restoreFullFrame.disabled = false;
     cropHandles.forEach((handle) => { handle.disabled = false; });
   }
 }
 
 applyCrop.addEventListener("click", () => applyPageCorners(cropPoints, "Manual crop applied."));
-useFullFrame.addEventListener("click", () => {
-  applyPageCorners([[0, 0], [1, 0], [1, 1], [0, 1]], "Full frame restored.");
-});
+const restorePhoto = () => applyPageCorners(fullFrameCorners, "Full frame restored.");
+useFullFrame.addEventListener("click", restorePhoto);
+restoreFullFrame.addEventListener("click", restorePhoto);
 
 function showTranscript(text) {
   transcriptInput.value = text;
@@ -392,6 +403,7 @@ async function recognizeText(fromOriginal) {
   readText.disabled = true;
   readOriginal.disabled = true;
   adjustCrop.disabled = true;
+  restoreFullFrame.disabled = true;
   transcript.hidden = false;
   const readingStatus = fromOriginal ? originalOcrStatus : ocrStatus;
   const body = new FormData();
@@ -426,6 +438,7 @@ async function recognizeText(fromOriginal) {
       readText.disabled = false;
       readOriginal.disabled = false;
       adjustCrop.disabled = false;
+      restoreFullFrame.disabled = false;
     }
   }
 }
