@@ -11,7 +11,7 @@ Character error rate (CER) is the total number of insertions, deletions, and sub
 | Apple Vision, accurate English | 50.7% | 51.2% | 51 / 5 / 44 |
 | Tesseract 5.5.5, English, PSM 3 | 83.4% | 77.3% | 57 / 5 / 38 |
 
-The reference transcripts contain 27,167 characters after normalization. Cleanup improved Tesseract overall. Apple Vision improved on 51 pages while its aggregate error rose by 0.6 percentage points. Both engines still require substantial correction on this set.
+The reference transcripts contain 27,167 characters after normalization. Cleanup improved Tesseract overall. Apple Vision improved on 51 pages while its aggregate error rose by 0.6 percentage points. Both engines still require substantial correction on this set. Use **Read original photo** to compare an alternative reading alongside the editable transcript.
 
 The benchmark sampled 100 zero-based test rows with `sorted(random.Random(1201).sample(range(16, 172), 100))`. With a manifest containing those photos and reference transcripts, run the following command from the project root.
 

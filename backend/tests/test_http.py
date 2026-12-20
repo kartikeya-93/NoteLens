@@ -6,7 +6,7 @@ from unittest.mock import patch
 from uuid import uuid4
 
 import httpx
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageOps
 from pypdf import PdfReader
 
 from backend.app.main import app
@@ -59,6 +59,40 @@ class HttpTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("X-Page-Corners", manual.headers)
         invalid = await self.scan(corners="[[0,0],[1,1],[1,0],[0,1]]")
         self.assertEqual(invalid.status_code, 422)
+
+    async def test_ocr_reads_either_the_cleaned_scan_or_the_oriented_original(self):
+        scan = await self.scan()
+        jpeg = BytesIO()
+        with Image.open(BytesIO(self.original)) as image:
+            exif = image.getexif()
+            exif[274] = 6
+            image.save(jpeg, format="JPEG", exif=exif)
+        with Image.open(jpeg) as image:
+            expected_original = ImageOps.exif_transpose(image).transpose(Image.Transpose.ROTATE_270)
+
+        inputs = []
+
+        def recognize(path):
+            with Image.open(path) as image:
+                inputs.append((image.size, image.tobytes()))
+            return ["Graph theory"]
+
+        cleaned_file = ("scan.png", scan.content, "image/png")
+        original_file = ("photo.jpg", jpeg.getvalue(), "image/jpeg")
+        with patch.object(app.state.ocr, "recognize", side_effect=recognize) as ocr:
+            cleaned = await self.http.post("/ocr", files={"scan": cleaned_file})
+            original = await self.http.post("/ocr", data={"rotation": 90}, files={"photo": original_file})
+            ambiguous = await self.http.post("/ocr", files={"scan": cleaned_file, "photo": original_file})
+            missing = await self.http.post("/ocr")
+        self.assertEqual(cleaned.status_code, 200)
+        self.assertEqual(original.status_code, 200)
+        self.assertEqual(cleaned.json(), original.json())
+        with Image.open(BytesIO(scan.content)) as expected_scan:
+            self.assertEqual(inputs[0], (expected_scan.size, expected_scan.tobytes()))
+        self.assertEqual(inputs[1], (expected_original.size, expected_original.tobytes()))
+        self.assertEqual(ambiguous.status_code, 422)
+        self.assertEqual(missing.status_code, 422)
+        self.assertEqual(ocr.call_count, 2)
 
     async def test_library_keeps_images_and_can_export_and_back_up(self):
         scan = await self.scan()

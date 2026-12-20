@@ -131,6 +131,9 @@ when starting the server. Tesseract requires the CLI and English language
 data. Set `NOTELENS_TESSERACT_CMD` if the executable is outside your PATH.
 Review the editable text and click **Download TXT** to
 keep your corrections after leaving the page or starting another scan.
+Choose **Read original photo** to compare a second reading with the current
+draft. Select and copy individual passages, or use **Replace transcript** to
+adopt the whole reading.
 
 Enter a title and optional subject, then click **Save to library** to keep the
 PNG and current transcript together. Search by title or transcript text and

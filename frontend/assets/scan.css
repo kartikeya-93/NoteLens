@@ -298,7 +298,8 @@ h2 {
   margin-top: 0;
 }
 
-#transcript-input {
+#transcript-input,
+#original-reading-text {
   display: block;
   width: 100%;
   margin-top: 0.7rem;
@@ -309,6 +310,18 @@ h2 {
   font: inherit;
   line-height: 1.55;
   resize: vertical;
+}
+
+.original-reading {
+  margin-top: 0.75rem;
+}
+
+#original-reading {
+  margin-top: 0.65rem;
+}
+
+#use-original-reading {
+  margin-top: 0.65rem;
 }
 
 @media (max-width: 640px) {

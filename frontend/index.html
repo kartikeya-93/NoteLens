@@ -94,6 +94,15 @@
           <p class="status" id="ocr-status" role="status"></p>
           <textarea id="transcript-input" aria-labelledby="transcript-title"
             rows="8" spellcheck="false" hidden></textarea>
+          <div class="original-reading">
+            <button class="button button-secondary" id="read-original" type="button">Read original photo</button>
+            <p class="status" id="original-ocr-status" role="status"></p>
+            <div id="original-reading" hidden>
+              <label for="original-reading-text">Text from original photo</label>
+              <textarea id="original-reading-text" rows="6" readonly></textarea>
+              <button class="button button-secondary" id="use-original-reading" type="button">Replace transcript</button>
+            </div>
+          </div>
         </div>
       </section>
 

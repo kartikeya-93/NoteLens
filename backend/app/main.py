@@ -174,15 +174,26 @@ def create_scan(
 
 @app.post("/ocr")
 def read_scan(
-    request: Request, scan: Annotated[UploadFile, File(description="Cleaned PNG from the scanner")],
+    request: Request,
+    scan: Annotated[UploadFile | None, File(description="Cleaned PNG from the scanner")] = None,
+    photo: Annotated[UploadFile | None, File(description="Original JPEG, PNG, HEIC, or WebP")] = None,
+    rotation: Annotated[int, Form(ge=0, le=270, multiple_of=90)] = 0,
 ) -> dict[str, str]:
-    """Recognize text in a cleaned scan using the configured local engine."""
-    check_png(scan)
+    """Recognize text in a cleaned scan or an original photo using local OCR."""
+    if scan is not None and photo is not None:
+        raise HTTPException(422, "Upload one cleaned scan or one original photo.")
     try:
         with TemporaryDirectory(prefix="notelens-read-") as directory:
-            path = Path(directory) / "scan.png"
-            with path.open("wb") as file:
-                shutil.copyfileobj(scan.file, file)
+            path = Path(directory) / "page.png"
+            if photo is not None:
+                image = decode_upload(photo)
+                rotate_clockwise(image, rotation).save(path, format="PNG")
+            elif scan is not None:
+                check_png(scan)
+                with path.open("wb") as file:
+                    shutil.copyfileobj(scan.file, file)
+            else:
+                raise HTTPException(422, "Upload one cleaned scan or one original photo.")
             text, = request.app.state.ocr.recognize(path)
     except FileNotFoundError as error:
         message = (

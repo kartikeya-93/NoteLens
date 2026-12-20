@@ -14,6 +14,11 @@ const readText = document.querySelector("#read-text");
 const transcript = document.querySelector("#transcript");
 const ocrStatus = document.querySelector("#ocr-status");
 const transcriptInput = document.querySelector("#transcript-input");
+const readOriginal = document.querySelector("#read-original");
+const originalOcrStatus = document.querySelector("#original-ocr-status");
+const originalReading = document.querySelector("#original-reading");
+const originalReadingText = document.querySelector("#original-reading-text");
+const useOriginalReading = document.querySelector("#use-original-reading");
 const downloadText = document.querySelector("#download-text");
 const savePage = document.querySelector("#save-page");
 const pageTitle = document.querySelector("#page-title");
@@ -103,6 +108,10 @@ function clearScan() {
   transcriptInput.value = "";
   downloadText.hidden = true;
   showStatus(ocrStatus, "");
+  readOriginal.disabled = false;
+  originalReading.hidden = true;
+  originalReadingText.value = "";
+  showStatus(originalOcrStatus, "");
 }
 
 function displayScan(png, headers) {
@@ -362,38 +371,67 @@ useFullFrame.addEventListener("click", () => {
   applyPageCorners([[0, 0], [1, 0], [1, 1], [0, 1]], "Full frame restored.");
 });
 
-readText.addEventListener("click", async () => {
-  if (!scanImage || activeOcr || activeScan) return;
+function showTranscript(text) {
+  transcriptInput.value = text;
+  transcriptInput.hidden = false;
+  downloadText.hidden = false;
+  downloadText.disabled = !text.trim();
+  readText.hidden = true;
+}
+
+async function recognizeText(fromOriginal) {
+  if (!scanImage || !selectedPhoto || activeOcr || activeScan) return;
 
   const controller = new AbortController();
   activeOcr = controller;
   readText.disabled = true;
+  readOriginal.disabled = true;
   adjustCrop.disabled = true;
   transcript.hidden = false;
-  showStatus(ocrStatus, "Reading text… The first run may take a minute.");
-  transcript.scrollIntoView({ block: "nearest" });
+  const readingStatus = fromOriginal ? originalOcrStatus : ocrStatus;
   const body = new FormData();
-  body.append("scan", scanImage, "scan.png");
+  if (fromOriginal) {
+    originalReading.hidden = true;
+    body.append("photo", selectedPhoto);
+    body.append("rotation", rotation);
+    showStatus(readingStatus, "Reading the original photo…");
+  } else {
+    body.append("scan", scanImage, "scan.png");
+    showStatus(readingStatus, "Reading text… The first run may take a minute.");
+    transcript.scrollIntoView({ block: "nearest" });
+  }
 
   try {
     const response = await upload("/ocr", body, controller.signal, "Text recognition failed. Try again.");
     const { text } = await response.json();
     if (activeOcr !== controller) return;
-    transcriptInput.value = text;
-    transcriptInput.hidden = false;
-    downloadText.hidden = false;
-    downloadText.disabled = !text.trim();
-    readText.hidden = true;
-    showStatus(ocrStatus, text ? "Review and edit the text below." : "You can type a transcript below.");
+    if (fromOriginal) {
+      originalReadingText.value = text;
+      originalReading.hidden = !text.trim();
+      showStatus(readingStatus, text.trim() ? "" : "No text was found in the original photo.");
+    } else {
+      showTranscript(text);
+      showStatus(readingStatus, text ? "Review and edit the text below." : "You can type a transcript below.");
+    }
   } catch (error) {
-    if (activeOcr === controller) showStatus(ocrStatus, error.message, true);
+    if (activeOcr === controller) showStatus(readingStatus, error.message, true);
   } finally {
     if (activeOcr === controller) {
       activeOcr = null;
       readText.disabled = false;
+      readOriginal.disabled = false;
       adjustCrop.disabled = false;
     }
   }
+}
+
+readText.addEventListener("click", () => recognizeText(false));
+readOriginal.addEventListener("click", () => recognizeText(true));
+useOriginalReading.addEventListener("click", () => {
+  showTranscript(originalReadingText.value);
+  showStatus(ocrStatus, "Transcript replaced with text from the original photo.");
+  showStatus(saveStatus, "");
+  transcriptInput.focus();
 });
 
 transcriptInput.addEventListener("input", () => {
