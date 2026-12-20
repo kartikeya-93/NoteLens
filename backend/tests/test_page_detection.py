@@ -43,12 +43,25 @@ class PageDetectionTests(unittest.TestCase):
         self.assertIsNotNone(result)
         self.assertLess(np.max(np.linalg.norm(result - corners, axis=1)), 5)
 
-    def test_leaves_a_small_box_printed_on_a_full_frame_page(self):
-        photo = np.full((440, 720), 206, dtype=np.uint8)
-        cv2.rectangle(photo, (260, 110), (430, 330), 36, thickness=3)
+    def test_preserves_a_full_frame_page_with_a_printed_box(self):
+        for top_left, bottom_right in (((260, 110), (430, 330)), ((70, 40), (650, 330))):
+            with self.subTest(top_left=top_left, bottom_right=bottom_right):
+                photo = np.full((440, 720), 206, dtype=np.uint8)
+                cv2.rectangle(photo, top_left, bottom_right, 36, thickness=3)
+                cv2.putText(photo, "Figure 1", (260, 360), cv2.FONT_HERSHEY_SIMPLEX, 0.9, 46, 2)
+
+                self.assertIsNone(detect_page(photo))
+
+    def test_crops_to_the_page_edges_around_a_printed_box(self):
+        photo = np.full((440, 720), 70, dtype=np.uint8)
+        corners = np.array([[110, 55], [600, 60], [603, 395], [104, 400]], dtype=np.int32)
+        cv2.fillConvexPoly(photo, corners, 209)
+        cv2.rectangle(photo, (130, 80), (580, 375), 36, thickness=3)
         cv2.putText(photo, "Figure 1", (260, 360), cv2.FONT_HERSHEY_SIMPLEX, 0.9, 46, 2)
 
-        self.assertIsNone(detect_page(photo))
+        detected = detect_page(photo)
+        self.assertIsNotNone(detected)
+        self.assertLess(np.max(np.linalg.norm(detected - corners, axis=1)), 5)
 
     def test_crops_a_notebook_page_next_to_a_spiral_binding(self):
         photo = np.full((600, 800), 58, dtype=np.uint8)

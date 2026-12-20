@@ -68,9 +68,10 @@ HEIC, and WebP. It supports EXIF orientation for JPEG and container rotation
 for HEIC. The command saves a grayscale PNG and prints the inferred corners
 in the coordinates of the decoded, orientation-corrected photo. Automatic
 cropping looks for page edges first, then checks bright paper regions and tries
-smoothing fine detail around broken edges. Color contrast can recover a page
-with faint grayscale edges. If the page boundary is uncertain, NoteLens keeps the
-original framing and still applies cleanup.
+smoothing fine detail around broken edges. It checks the contrast around the
+outline to avoid cropping to printed boxes inside a page. Color contrast can
+recover paper with faint grayscale edges. When the page boundary is uncertain,
+NoteLens keeps the original framing and still applies cleanup.
 
 Use `--rotate 90`, `--rotate 180`, or `--rotate 270` to turn a finished scan
 clockwise. To straighten a page manually, supply its four corners as pixel

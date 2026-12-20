@@ -62,9 +62,13 @@ def detect_page(
     best = find_page_outline(preview)
     if best is None or cv2.contourArea(best) <= LARGE_PAGE_FRACTION * preview.size:
         # A faint outline around a larger page should take precedence over small details.
-        paper_region = next(paper_regions(preview), None)
-        if paper_region is not None:
-            best = paper_region
+        best = next(
+            (
+                region for region in paper_regions(preview)
+                if has_light_paper_edges(preview, region, required_edges=3)
+            ),
+            best,
+        )
     if best is None:
         best = find_page_outline(preview, coarse=True)
     if best is None and bgr is not None:
@@ -129,10 +133,11 @@ def find_page_outline(
                 continue
             if np.any(contour < 2) or np.any(contour >= frame_size - 2):
                 continue
-            # The binding borders another page, so three lighter sides are enough.
-            if not has_light_paper_edges(preview, points, required_edges=3):
-                continue
-        elif area <= small_page_limit and not has_light_paper_edges(preview, points):
+
+        # Printed boxes can be large and rectangular. A paper outline should also
+        # separate a light interior from the background along most of its sides.
+        required_edges = 4 if area <= small_page_limit else 3
+        if not has_light_paper_edges(preview, points, required_edges=required_edges):
             continue
         best = points
         best_area = area
@@ -158,9 +163,9 @@ def has_light_paper_edges(
         inside = np.rint(samples + inside_distance * inward).astype(int)
         outside = np.rint(samples - outside_distance * inward).astype(int)
         if np.any(inside < 0) or np.any(inside >= frame_size):
-            return False
+            continue
         if np.any(outside < 0) or np.any(outside >= frame_size):
-            return False
+            continue
         interior = preview[inside[:, 1], inside[:, 0]].astype(np.int16)
         exterior = preview[outside[:, 1], outside[:, 0]]
         if np.median(interior - exterior) >= 12:
