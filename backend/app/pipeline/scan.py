@@ -235,64 +235,85 @@ def find_spiral_page(preview: NDArray[np.uint8]) -> NDArray[np.float32] | None:
     """Find a complete page separated from its facing page by a near-straight binding."""
     short_edge = min(preview.shape)
     outside_distance = max(6, round(short_edge * 0.02))
-    for gap_fraction in (0.028, 0.039):
-        length = max(5, round(short_edge * gap_fraction) | 1)
-        candidates = []
-        for across_axis, shape in enumerate(((1, length), (length, 1))):
-            # Connect the dark loops so the outline closes along the binding.
-            kernel = cv2.getStructuringElement(cv2.MORPH_RECT, shape)
-            joined = cv2.morphologyEx(preview, cv2.MORPH_OPEN, kernel)
-            points = find_page_outline(joined)
-            if points is None or cv2.contourArea(points) <= LARGE_PAGE_FRACTION * preview.size:
-                continue
-            contrasts = np.array(paper_edge_contrasts(preview, points, outside_distance))
-            joined_contrasts = np.array(paper_edge_contrasts(joined, points, outside_distance))
-            if contrasts.size != 4 or joined_contrasts.size != 4:
-                continue
-            gains = joined_contrasts - contrasts
-            bindings = np.flatnonzero((gains >= 35) & (joined_contrasts >= 12))
-            if bindings.size != 1:
-                continue
-            edge = int(bindings[0])
-            delta = np.abs(points[(edge + 1) % 4] - points[edge])
-            if delta[across_axis] > 0.2 * delta[1 - across_axis] or np.any(np.delete(contrasts, edge) < 12):
-                continue
+    for slope in (0, -0.125, 0.125):
+        for gap_fraction in (0.028, 0.039, 0.024):
+            length = max(5, round(short_edge * gap_fraction) | 1)
+            half_drift = round(slope * (length - 1) / 2)
+            midpoint = abs(half_drift)
+            kernel = np.zeros((length, 2 * midpoint + 1), dtype=np.uint8)
+            cv2.line(kernel, (midpoint - half_drift, 0), (midpoint + half_drift, length - 1), 1)
+            candidates = []
+            for across_axis, direction in enumerate((kernel, kernel.T)):
+                # Connect the dark loops so the outline closes along the binding.
+                joined = cv2.morphologyEx(preview, cv2.MORPH_OPEN, direction)
+                points = spiral_page_candidate(preview, joined, across_axis, outside_distance)
+                if points is not None:
+                    candidates.append(points)
 
-            # The facing paper should be visible beyond the dark binding.
-            distant = paper_edge_contrasts(preview, points, 4 * outside_distance)
-            if len(distant) == 4 and abs(distant[edge]) <= 30:
-                candidates.append(points)
-
-        if candidates:
-            # Multiple possible bindings make a single-page crop ambiguous.
-            return candidates[0] if len(candidates) == 1 else None
+            if candidates:
+                # Multiple possible bindings make a single-page crop ambiguous.
+                return candidates[0] if len(candidates) == 1 else None
     return None
+
+
+def spiral_page_candidate(
+    preview: NDArray[np.uint8], joined: NDArray[np.uint8], across_axis: int, outside_distance: int
+) -> NDArray[np.float32] | None:
+    points = find_page_outline(joined)
+    if points is None or cv2.contourArea(points) <= LARGE_PAGE_FRACTION * preview.size:
+        return None
+
+    contrasts = np.array(paper_edge_contrasts(preview, points, outside_distance))
+    joined_contrasts = np.array(paper_edge_contrasts(joined, points, outside_distance))
+    if contrasts.size != 4 or joined_contrasts.size != 4:
+        return None
+    gains = joined_contrasts - contrasts
+    bindings = np.flatnonzero((gains >= 35) & (joined_contrasts >= 12))
+    if bindings.size != 1:
+        return None
+
+    edge = int(bindings[0])
+    start, end = points[edge], points[(edge + 1) % 4]
+    delta = np.abs(end - start)
+    if delta[across_axis] > 0.2 * delta[1 - across_axis] or np.any(np.delete(contrasts, edge) < 12):
+        return None
+
+    # The facing paper should be visible beyond the dark binding.
+    distant = paper_edge_contrast(preview, start, end, 4 * outside_distance)
+    return points if distant is not None and abs(distant) <= 30 else None
 
 
 def paper_edge_contrasts(
     preview: NDArray[np.uint8], points: NDArray[np.float32], outside_distance: int
 ) -> list[float]:
-    """Measure how much lighter the paper margin is than the neighboring background."""
-    height, width = preview.shape
-    frame_size = np.array([width, height])
-    inside_distance = max(3, round(min(preview.shape) * 0.008))
-    positions = np.linspace(0.2, 0.8, 9)[:, None]
     contrasts = []
     for start, end in zip(points, np.roll(points, -1, axis=0)):
-        side = end - start
-        # Clockwise corners put the page on the right of each directed edge.
-        inward = np.array([-side[1], side[0]]) / np.linalg.norm(side)
-        samples = start + positions * side
-        inside = np.rint(samples + inside_distance * inward).astype(int)
-        outside = np.rint(samples - outside_distance * inward).astype(int)
-        if np.any(inside < 0) or np.any(inside >= frame_size):
-            continue
-        if np.any(outside < 0) or np.any(outside >= frame_size):
-            continue
-        interior = preview[inside[:, 1], inside[:, 0]].astype(np.int16)
-        exterior = preview[outside[:, 1], outside[:, 0]]
-        contrasts.append(float(np.median(interior - exterior)))
+        contrast = paper_edge_contrast(preview, start, end, outside_distance)
+        if contrast is not None:
+            contrasts.append(contrast)
     return contrasts
+
+
+def paper_edge_contrast(
+    preview: NDArray[np.uint8], start: NDArray[np.float32], end: NDArray[np.float32], outside_distance: int
+) -> float | None:
+    """Measure how much lighter the paper margin is than the neighboring background."""
+    frame_size = np.array(preview.shape[::-1])
+    inside_distance = max(3, round(min(preview.shape) * 0.008))
+    positions = np.linspace(0.2, 0.8, 9)[:, None]
+    side = end - start
+    # Clockwise corners put the page on the right of each directed edge.
+    inward = np.array([-side[1], side[0]]) / np.linalg.norm(side)
+    samples = start + positions * side
+    inside = np.rint(samples + inside_distance * inward).astype(int)
+    outside = np.rint(samples - outside_distance * inward).astype(int)
+    if np.any(inside < 0) or np.any(inside >= frame_size):
+        return None
+    if np.any(outside < 0) or np.any(outside >= frame_size):
+        return None
+    interior = preview[inside[:, 1], inside[:, 0]].astype(np.int16)
+    exterior = preview[outside[:, 1], outside[:, 0]].astype(np.int16)
+    return float(np.median(interior - exterior))
 
 
 def order_corners(points: NDArray[np.float32]) -> NDArray[np.float32]:

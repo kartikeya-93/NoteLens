@@ -147,6 +147,14 @@ class PageDetectionTests(unittest.TestCase):
                 expected = np.column_stack([expected[:, 1], width - 1 - expected[:, 0]])
                 width, height = height, width
 
+    def test_crops_a_spiral_page_close_to_the_bottom_of_the_photo(self):
+        photo, corners = spiral_notebook_photo(7, 15)
+
+        detected = detect_page(photo[:865])
+
+        self.assertIsNotNone(detected)
+        self.assertLess(np.max(np.linalg.norm(detected - corners, axis=1)), 14)
+
     def test_preserves_writing_on_the_other_side_of_the_spiral(self):
         photo, _ = spiral_notebook_photo(7, 15)
         for y in range(290, 800, 29):
