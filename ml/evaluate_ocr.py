@@ -1,4 +1,4 @@
-"""Compare Apple Vision character error rates on original and cleaned photos."""
+"""Compare local OCR character error rates on original and cleaned photos."""
 
 import argparse
 import csv
@@ -15,7 +15,7 @@ from PIL import Image
 
 from backend.app.pipeline.images import load_photo
 from backend.app.pipeline.scan import scan_page
-from backend.app.services.ocr import VisionOCR
+from backend.app.services.ocr import ENGINE_LABELS, create_ocr
 from ml.create_dataset_manifest import MANIFEST_PATH, ROOT
 
 
@@ -40,9 +40,10 @@ def character_edits(reference: str, recognized: str) -> int:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--split", choices=("train", "holdout", "uncoded"))
+    default_engine = "vision" if sys.platform == "darwin" else "tesseract"
+    parser.add_argument("--engine", choices=(*ENGINE_LABELS, "both"), default=default_engine)
     args = parser.parse_args()
-    if sys.platform != "darwin":
-        parser.error("Apple Vision requires macOS.")
+    engines = list(ENGINE_LABELS) if args.engine == "both" else [args.engine]
 
     try:
         with MANIFEST_PATH.open(newline="", encoding="utf-8") as manifest:
@@ -53,10 +54,10 @@ def main() -> int:
         if not samples:
             raise ValueError("No transcripts match this evaluation. Update the dataset manifest.")
 
-        pages = []
+        results = {engine: [] for engine in engines}
         with TemporaryDirectory(prefix="notelens-ocr-") as directory:
             work = Path(directory)
-            vision = VisionOCR(work)
+            readers = {engine: create_ocr(engine, work) for engine in engines}
 
             cleaned_path = work / "cleaned.png"
             for sample in samples:
@@ -69,31 +70,35 @@ def main() -> int:
                 photo = load_photo(original_path)
                 scan = scan_page(cv2.cvtColor(np.asarray(photo), cv2.COLOR_RGB2BGR))
                 Image.fromarray(scan.clean).save(cleaned_path)
-                original, cleaned = vision.recognize(original_path, cleaned_path)
-                pages.append({
-                    "sample_id": sample["sample_id"],
-                    "reference_characters": len(reference),
-                    "page_detected": scan.corners is not None,
-                    "original_edits": character_edits(reference, normalize(original)),
-                    "cleaned_edits": character_edits(reference, normalize(cleaned)),
-                    "original_text": original,
-                    "cleaned_text": cleaned,
-                })
+                for engine, reader in readers.items():
+                    original, cleaned = reader.recognize(original_path, cleaned_path)
+                    results[engine].append({
+                        "sample_id": sample["sample_id"],
+                        "reference_characters": len(reference),
+                        "page_detected": scan.corners is not None,
+                        "original_edits": character_edits(reference, normalize(original)),
+                        "cleaned_edits": character_edits(reference, normalize(cleaned)),
+                        "original_text": original,
+                        "cleaned_text": cleaned,
+                    })
     except subprocess.CalledProcessError as error:
         parser.exit(1, f"{parser.prog}: {error.stderr.strip() or error}\n")
     except (
-        OSError, ValueError, KeyError, Image.DecompressionBombError,
+        OSError, ValueError, KeyError, RuntimeError, Image.DecompressionBombError,
         subprocess.TimeoutExpired, cv2.error,
     ) as error:
         parser.exit(1, f"{parser.prog}: {error}\n")
 
-    total = sum(page["reference_characters"] for page in pages)
-    print(json.dumps({
-        "engine": "Apple Vision (accurate, en-US)",
-        "original_cer": sum(page["original_edits"] for page in pages) / total,
-        "cleaned_cer": sum(page["cleaned_edits"] for page in pages) / total,
-        "pages": pages,
-    }, indent=2, ensure_ascii=False))
+    reports = []
+    for engine, pages in results.items():
+        total = sum(page["reference_characters"] for page in pages)
+        reports.append({
+            "engine": ENGINE_LABELS[engine],
+            "original_cer": sum(page["original_edits"] for page in pages) / total,
+            "cleaned_cer": sum(page["cleaned_edits"] for page in pages) / total,
+            "pages": pages,
+        })
+    print(json.dumps(reports[0] if len(reports) == 1 else {"engines": reports}, indent=2, ensure_ascii=False))
     return 0
 
 

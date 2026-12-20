@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 from tempfile import TemporaryDirectory, mkstemp
 from typing import Annotated, Literal
 from uuid import UUID
@@ -22,7 +23,7 @@ from starlette.background import BackgroundTask
 from backend.app.pipeline.images import load_photo, rotate_clockwise
 from backend.app.pipeline.scan import scan_page
 from backend.app.services.library import Library
-from backend.app.services.ocr import VisionOCR
+from backend.app.services.ocr import create_ocr
 from backend.app.services.pdf import export_scans
 from backend.app.services.semantic import search_model
 
@@ -44,7 +45,9 @@ FRONTEND = ROOT / "frontend"
 async def lifespan(app: FastAPI):
     app.state.library = Library(Path(os.environ.get("NOTELENS_LIBRARY_PATH", ROOT / "results/library.sqlite3")))
     with TemporaryDirectory(prefix="notelens-vision-") as directory:
-        app.state.vision = VisionOCR(Path(directory))
+        default_engine = "vision" if sys.platform == "darwin" else "tesseract"
+        app.state.ocr_engine = os.environ.get("NOTELENS_OCR_ENGINE", default_engine)
+        app.state.ocr = create_ocr(app.state.ocr_engine, Path(directory))
         yield
 
 
@@ -173,22 +176,27 @@ def create_scan(
 def read_scan(
     request: Request, scan: Annotated[UploadFile, File(description="Cleaned PNG from the scanner")],
 ) -> dict[str, str]:
-    """Recognize text in a cleaned scan using Apple Vision."""
+    """Recognize text in a cleaned scan using the configured local engine."""
     check_png(scan)
     try:
         with TemporaryDirectory(prefix="notelens-read-") as directory:
             path = Path(directory) / "scan.png"
             with path.open("wb") as file:
                 shutil.copyfileobj(scan.file, file)
-            text, = request.app.state.vision.recognize(path)
+            text, = request.app.state.ocr.recognize(path)
     except FileNotFoundError as error:
-        raise HTTPException(503, "Install the macOS Command Line Tools to use OCR.") from error
+        message = (
+            "Install the macOS Command Line Tools to use Apple Vision OCR."
+            if request.app.state.ocr_engine == "vision"
+            else "Install Tesseract with English language data to use OCR."
+        )
+        raise HTTPException(503, message) from error
     except RuntimeError as error:
         raise HTTPException(503, str(error)) from error
     except subprocess.TimeoutExpired as error:
         raise HTTPException(504, "Text recognition took too long. Try again.") from error
     except subprocess.CalledProcessError as error:
-        raise HTTPException(503, "Apple Vision could not read this scan. Try again.") from error
+        raise HTTPException(503, "Text recognition failed. Try again.") from error
     return {"text": text}
 
 

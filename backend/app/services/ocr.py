@@ -1,10 +1,17 @@
-"""Run Apple Vision locally for the app and OCR evaluator."""
+"""Run local OCR engines for the app and evaluator."""
 
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
 from threading import Lock
+from tempfile import TemporaryDirectory
+
+from backend.app.pipeline.images import load_photo
+
+
+ENGINE_LABELS = {"vision": "Apple Vision (accurate, en-US)", "tesseract": "Tesseract (eng, PSM 3)"}
 
 
 def reading_order(fragments: list[dict]) -> str:
@@ -47,3 +54,26 @@ class VisionOCR:
             timeout=60 * len(images),
         )
         return [reading_order(fragments) for fragments in json.loads(result.stdout)]
+
+
+class TesseractOCR:
+    def recognize(self, *images: Path) -> list[str]:
+        binary = os.environ.get("NOTELENS_TESSERACT_CMD", "tesseract")
+        output = []
+        with TemporaryDirectory(prefix="notelens-tesseract-") as directory:
+            oriented = Path(directory) / "page.png"
+            for image in images:
+                load_photo(image).save(oriented)
+                result = subprocess.run([
+                    binary, oriented, "stdout", "-l", "eng", "--psm", "3",
+                ], capture_output=True, text=True, check=True, timeout=60)
+                output.append(result.stdout.strip())
+        return output
+
+
+def create_ocr(name: str, work: Path) -> VisionOCR | TesseractOCR:
+    if name == "vision":
+        return VisionOCR(work)
+    if name == "tesseract":
+        return TesseractOCR()
+    raise ValueError(f"Unknown OCR engine: {name}")

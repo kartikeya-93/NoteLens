@@ -114,8 +114,12 @@ Any transcript edits stay in place. Save again to update an existing library ent
 Use **Rotate right** to turn the cleaned scan by 90 degrees while keeping its
 crop and transcript. The rotation is included in downloads and library saves.
 
-On macOS with Swift installed, click **Read text** on a cleaned scan to run
-Apple Vision locally. Review the editable text and click **Download TXT** to
+Click **Read text** on a cleaned scan to run local OCR. NoteLens defaults to
+Apple Vision on macOS with Swift installed, and to Tesseract on other systems.
+Select an engine with `NOTELENS_OCR_ENGINE=vision` or `NOTELENS_OCR_ENGINE=tesseract`
+when starting the server. Tesseract requires the CLI and English language
+data. Set `NOTELENS_TESSERACT_CMD` if the executable is outside your PATH.
+Review the editable text and click **Download TXT** to
 keep your corrections after leaving the page or starting another scan.
 
 Enter a title and optional subject, then click **Save to library** to keep the
@@ -165,8 +169,10 @@ On macOS with Swift installed, add matching transcripts to
 .venv/bin/python -m ml.evaluate_ocr
 ```
 
-The comparison runs Apple Vision locally on each labeled original and a fresh
-scan. The report includes both readings and their character error rates. The
+The comparison runs OCR locally on each labeled original and a fresh scan.
+Use `--engine tesseract` for Tesseract or `--engine both` on a Mac with both
+engines installed to compare them on the same pages. The report includes both
+readings and their character error rates. The
 score divides the total character edits by the total number of reference
 characters after collapsing whitespace. Case and punctuation count.
 Pass `--split holdout` to score only the pages assigned to that split.
