@@ -1,5 +1,6 @@
 """Run local OCR engines for the app and evaluator."""
 
+from collections import Counter
 import json
 import os
 from pathlib import Path
@@ -12,6 +13,35 @@ from backend.app.pipeline.images import load_photo
 
 
 ENGINE_LABELS = {"vision": "Apple Vision (accurate, en-US)", "tesseract": "Tesseract (eng, PSM 3)"}
+
+
+def orient_text_fragments(fragments: list[dict]) -> list[dict]:
+    """Express line boxes in the dominant reading orientation when the votes agree."""
+    votes: Counter[int] = Counter()
+    for fragment in fragments:
+        rotation = fragment.get("readingRotation")
+        if rotation is not None:
+            votes[rotation] += min(30, sum(character.isalnum() for character in fragment["text"]))
+    if not votes:
+        return fragments
+    rotation, weight = votes.most_common(1)[0]
+    if rotation == 0 or weight < 12 or weight < 0.75 * votes.total():
+        return fragments
+
+    upright = []
+    for fragment in fragments:
+        height, width = fragment["height"], fragment["width"]
+        center_x, center_y = fragment["x"] + width / 2, fragment["y"]
+        if rotation == 180:
+            x, y = 1 - center_x, 1 - center_y
+        elif rotation == 90:
+            x, y = center_y, 1 - center_x
+            height, width = width, height
+        else:
+            x, y = 1 - center_y, center_x
+            height, width = width, height
+        upright.append({**fragment, "x": x - width / 2, "y": y, "height": height, "width": width})
+    return upright
 
 
 def reading_order(fragments: list[dict]) -> str:
@@ -37,7 +67,7 @@ class VisionOCR:
         self.compile_lock = Lock()
 
     def recognize(self, *images: Path) -> list[str]:
-        return [reading_order(fragments) for fragments in self.recognize_fragments(*images)]
+        return [reading_order(orient_text_fragments(fragments)) for fragments in self.recognize_fragments(*images)]
 
     def recognize_fragments(self, *images: Path) -> list[list[dict]]:
         if sys.platform != "darwin":

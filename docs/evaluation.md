@@ -8,16 +8,29 @@ Character error rate (CER) is the total number of insertions, deletions, and sub
 
 | OCR engine | Original CER | Cleaned CER | Pages improved / same / worse |
 | --- | ---: | ---: | ---: |
-| Apple Vision, accurate English | 50.7% | 52.4% | 47 / 5 / 48 |
+| Apple Vision, accurate English | 42.4% | 44.6% | 44 / 3 / 53 |
 | Tesseract 5.5.5, English, PSM 3 | 83.4% | 78.0% | 58 / 5 / 37 |
 
-The reference transcripts contain 27,167 characters after normalization. Cleanup improved Tesseract overall. Apple Vision improved on 47 pages while its aggregate error rose by 1.7 percentage points. The page-margin check changed 13 scans. Rerunning those scans moved cleaned CER from 51.2% to 52.4% for Vision and from 77.3% to 78.0% for Tesseract. Keeping a full image can retain printed text that the handwriting reference omits. Both engines still require substantial correction on this set. Use **Read original photo** to compare an alternative reading alongside the editable transcript.
+The reference transcripts contain 27,167 characters after normalization. Cleanup improved Tesseract overall. Apple Vision improved on 44 pages while its aggregate error rose by 2.2 percentage points. Before the reading-order fix, the page-margin check changed 13 scans and moved cleaned CER from 51.2% to 52.4% for Vision and from 77.3% to 78.0% for Tesseract. Keeping a full image can retain printed text that the handwriting reference omits. Both engines still require substantial correction on this set. Use **Read original photo** to compare an alternative reading alongside the editable transcript.
 
 The benchmark sampled 100 zero-based test rows with `sorted(random.Random(1201).sample(range(16, 172), 100))`. With a manifest containing those photos and reference transcripts, run the following command from the project root.
 
 ```bash
 .venv/bin/python -m ml.evaluate_ocr --manifest results/public-benchmark/gnhk-expanded-manifest.csv --split holdout --engine both
 ```
+
+### Reading order on rotated handwriting
+
+Apple Vision supplies coordinates for the first and last words of a recognized line. NoteLens uses those positions to infer the dominant reading direction, then sorts the transcript in that orientation when the lines agree. Both sides of the benchmark used the same recognition results so the comparison isolates line ordering. [Apple Vision text coordinates](https://developer.apple.com/documentation/vision/vnrecognizedtext/boundingbox(for:))
+
+The test covered four quarter-turn orientations through the app's OCR endpoint and an original JPEG with an EXIF orientation tag. The 28-photo validation sample was drawn with seed `48123` from the 100-photo manifest before the reading-order rule was evaluated on it.
+
+| Apple Vision sample | Original CER before → after | Cleaned CER before → after |
+| --- | ---: | ---: |
+| 28-photo validation subset | 54.6% → 41.8% | 56.5% → 44.7% |
+| Full 100-photo benchmark | 50.6% → 42.4% | 52.4% → 44.6% |
+
+On the full set, ordering improved 17 original photos and 15 cleaned scans. Two pages each had higher error in both versions of the image. On the validation subset, three pages improved and the other 25 scored the same for both versions.
 
 ### TrOCR handwriting pilot
 

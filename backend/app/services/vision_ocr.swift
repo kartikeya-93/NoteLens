@@ -8,6 +8,23 @@ struct Fragment: Encodable {
     let y: Double
     let height: Double
     let width: Double
+    let readingRotation: Int?
+}
+
+func readingRotation(_ candidate: VNRecognizedText, width: Double, height: Double) -> Int? {
+    let text = candidate.string
+    guard text.count >= 6 else { return nil }
+    let firstEnd = text.index(text.startIndex, offsetBy: 2)
+    let lastStart = text.index(text.endIndex, offsetBy: -2)
+    guard let first = try? candidate.boundingBox(for: text.startIndex..<firstEnd),
+          let last = try? candidate.boundingBox(for: lastStart..<text.endIndex) else {
+        return nil
+    }
+    let dx = (last.boundingBox.midX - first.boundingBox.midX) * width
+    let dy = (last.boundingBox.midY - first.boundingBox.midY) * height
+    if abs(dx) >= 2 * abs(dy) && abs(dx) > 5 { return dx > 0 ? 0 : 180 }
+    if abs(dy) >= 2 * abs(dx) && abs(dy) > 5 { return dy > 0 ? 90 : 270 }
+    return nil
 }
 
 func recognize(_ url: URL) throws -> [Fragment] {
@@ -20,9 +37,12 @@ func recognize(_ url: URL) throws -> [Fragment] {
         CGImageSourceCopyPropertiesAtIndex($0, 0, nil) as? [String: Any]
     }
     let orientation = (properties?[kCGImagePropertyOrientation as String] as? UInt32)
-        .flatMap(CGImagePropertyOrientation.init(rawValue:))
+        .flatMap(CGImagePropertyOrientation.init(rawValue:)) ?? .up
+    let width = (properties?[kCGImagePropertyPixelWidth as String] as? NSNumber)?.doubleValue ?? 0
+    let height = (properties?[kCGImagePropertyPixelHeight as String] as? NSNumber)?.doubleValue ?? 0
+    let swapsAxes = [.left, .right, .leftMirrored, .rightMirrored].contains(orientation)
     let handler: VNImageRequestHandler
-    if let orientation, orientation != .up {
+    if orientation != .up {
         handler = VNImageRequestHandler(url: url, orientation: orientation, options: [:])
     } else {
         handler = VNImageRequestHandler(url: url, options: [:])
@@ -30,9 +50,13 @@ func recognize(_ url: URL) throws -> [Fragment] {
     try handler.perform([request])
 
     return (request.results ?? []).compactMap { observation in
-        guard let text = observation.topCandidates(1).first?.string else { return nil }
+        guard let candidate = observation.topCandidates(1).first else { return nil }
         let box = observation.boundingBox
-        return Fragment(text: text, x: box.minX, y: box.midY, height: box.height, width: box.width)
+        return Fragment(
+            text: candidate.string, x: box.minX, y: box.midY, height: box.height, width: box.width,
+            readingRotation: readingRotation(candidate, width: swapsAxes ? height : width,
+                                             height: swapsAxes ? width : height)
+        )
     }
 }
 

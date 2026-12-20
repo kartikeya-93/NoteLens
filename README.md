@@ -128,6 +128,8 @@ crop and transcript. The rotation is included in downloads and library saves.
 
 Click **Read text** on a cleaned scan to run local OCR. NoteLens defaults to
 Apple Vision on macOS with Swift installed, and to Tesseract on other systems.
+On macOS, NoteLens can put the transcript lines in reading order even when
+the handwriting is sideways or upside down.
 Select an engine with `NOTELENS_OCR_ENGINE=vision` or `NOTELENS_OCR_ENGINE=tesseract`
 when starting the server. Tesseract requires the CLI and English language
 data. Set `NOTELENS_TESSERACT_CMD` if the executable is outside your PATH.
