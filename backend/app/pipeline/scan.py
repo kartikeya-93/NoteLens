@@ -15,6 +15,7 @@ LARGE_PAGE_FRACTION = 0.20
 class ScanResult:
     clean: NDArray[np.uint8]
     corners: NDArray[np.float32] | None
+    suggested_corners: NDArray[np.float32] | None = None
 
 
 def scan_page(photo: NDArray[np.uint8], *, corners: ArrayLike | None = None) -> ScanResult:
@@ -25,9 +26,13 @@ def scan_page(photo: NDArray[np.uint8], *, corners: ArrayLike | None = None) -> 
         raise ValueError("The photo must be at least 32 pixels wide and tall.")
 
     gray = cv2.cvtColor(photo, cv2.COLOR_BGR2GRAY)
-    page_corners = detect_page(gray, bgr=photo) if corners is None else validate_corners(corners, gray.shape)
+    suggested_corners = None
+    if corners is None:
+        page_corners, suggested_corners = choose_page_crop(gray, bgr=photo)
+    else:
+        page_corners = validate_corners(corners, gray.shape)
     page = gray if page_corners is None else straighten(gray, page_corners)
-    return ScanResult(clean=clean_page(page), corners=page_corners)
+    return ScanResult(clean=clean_page(page), corners=page_corners, suggested_corners=suggested_corners)
 
 
 def validate_corners(corners: ArrayLike, shape: tuple[int, int]) -> NDArray[np.float32]:
@@ -53,6 +58,14 @@ def detect_page(
     gray: NDArray[np.uint8], *, bgr: NDArray[np.uint8] | None = None
 ) -> NDArray[np.float32] | None:
     """Find the largest plausible four-sided page in original photo coordinates."""
+    corners, _ = choose_page_crop(gray, bgr=bgr)
+    return corners
+
+
+def choose_page_crop(
+    gray: NDArray[np.uint8], *, bgr: NDArray[np.uint8] | None = None
+) -> tuple[NDArray[np.float32] | None, NDArray[np.float32] | None]:
+    """Return an accepted crop or a candidate to review, in original photo coordinates."""
     height, width = gray.shape
     scale = min(1.0, 1200 / max(gray.shape))
     preview = cv2.resize(
@@ -76,10 +89,13 @@ def detect_page(
         best = detect_colored_paper(color_preview)
     if best is None:
         best = find_faint_outline(preview)
-    if best is None or crop_excludes_ink(preview, best):
-        return None
+    if best is None:
+        return None, None
     frame_size = np.array(preview.shape[::-1], dtype=np.float32)
-    return best * (np.array([width, height], dtype=np.float32) / frame_size)
+    original_points = best * (np.array([width, height], dtype=np.float32) / frame_size)
+    if crop_excludes_ink(preview, best):
+        return None, original_points
+    return original_points, None
 
 
 def crop_excludes_ink(preview: NDArray[np.uint8], points: NDArray[np.float32]) -> bool:

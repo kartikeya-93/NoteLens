@@ -63,6 +63,7 @@ const useFullFrame = document.querySelector("#use-full-frame");
 const restoreFullFrame = document.querySelector("#restore-full-frame");
 const fullFrameCorners = [[0, 0], [1, 0], [1, 1], [0, 1]];
 let scanCorners = null;
+let suggestedCorners = null;
 let cropPoints = [];
 let manualCorners = null;
 let rotation = 0;
@@ -91,6 +92,7 @@ function clearScan() {
   scanUrl = null;
   scanImage = null;
   scanCorners = null;
+  suggestedCorners = null;
   manualCorners = null;
   rotation = 0;
   rotateScan.hidden = true;
@@ -125,6 +127,7 @@ function clearScan() {
 function displayScan(png, headers) {
   scanImage = png;
   scanCorners = JSON.parse(headers.get("X-Page-Corners") || "null");
+  suggestedCorners = JSON.parse(headers.get("X-Page-Crop-Suggestion") || "null");
   if (scanUrl) URL.revokeObjectURL(scanUrl);
   scanUrl = URL.createObjectURL(png);
   cleaned.src = scanUrl;
@@ -132,6 +135,7 @@ function displayScan(png, headers) {
   cleanedPlaceholder.hidden = true;
   download.href = scanUrl;
   adjustCrop.hidden = original.hidden;
+  adjustCrop.textContent = suggestedCorners ? "Review crop" : "Adjust crop";
   restoreFullFrame.hidden = !scanCorners || scanCorners.every(
     (point, index) => point[0] === fullFrameCorners[index][0] && point[1] === fullFrameCorners[index][1],
   );
@@ -266,9 +270,9 @@ form.addEventListener("submit", async (event) => {
       }
     }
     savePage.hidden = false;
-    showStatus(status, headers.get("X-Page-Detected") === "true"
-      ? "Page cropped and straightened."
-      : "Full frame cleaned.");
+    if (suggestedCorners) showStatus(status, "Full photo kept. Review the crop to include all your writing.");
+    else if (scanCorners) showStatus(status, "Page cropped and straightened.");
+    else showStatus(status, "Full frame cleaned. Use Adjust crop to choose page corners.");
   } catch (error) {
     if (activeScan === controller) showStatus(status, error.message, true);
   } finally {
@@ -315,11 +319,11 @@ const clampUnit = (value) => Math.min(1, Math.max(0, value));
 
 adjustCrop.addEventListener("click", () => {
   if (activeOcr || activeScan || !originalUrl) return;
-  cropPoints = (scanCorners || [[0.06, 0.06], [0.94, 0.06], [0.94, 0.94], [0.06, 0.94]])
+  cropPoints = (scanCorners || suggestedCorners || [[0.06, 0.06], [0.94, 0.06], [0.94, 0.94], [0.06, 0.94]])
     .map((point) => [...point]);
   cropPreview.src = originalUrl;
   drawCrop();
-  showStatus(cropStatus, "");
+  showStatus(cropStatus, suggestedCorners ? "Move the corners to include the entire page before applying the crop." : "");
   cropDialog.showModal();
 });
 

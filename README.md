@@ -123,6 +123,8 @@ the interface files.
 Use **Adjust crop** to move the four page corners with a pointer or the arrow
 keys, then click **Apply crop**. After a crop, choose **Restore full photo** from
 the preview to restore the entire photo while keeping cleanup and rotation.
+When NoteLens keeps the full frame because an outline could cut off writing,
+choose **Review crop** to start from the detected corners and adjust them.
 For formats the browser can't preview,
 such as HEIC on some browsers, NoteLens generates a preview locally on the server.
 Transcript edits stay in place. Save again to update an existing library entry.

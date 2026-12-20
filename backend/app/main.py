@@ -169,6 +169,9 @@ def create_scan(
     if result.corners is not None:
         relative = np.clip(result.corners / frame, 0, 1)
         headers["X-Page-Corners"] = json.dumps(relative.round(6).tolist(), separators=(",", ":"))
+    if result.suggested_corners is not None:
+        relative = np.clip(result.suggested_corners / frame, 0, 1)
+        headers["X-Page-Crop-Suggestion"] = json.dumps(relative.round(6).tolist(), separators=(",", ":"))
     return Response(png.getvalue(), media_type="image/png", headers=headers)
 
 

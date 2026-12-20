@@ -37,6 +37,7 @@ class PageDetectionTests(unittest.TestCase):
                 frame = cv2.rotate(photo, cv2.ROTATE_90_CLOCKWISE) if rotated else photo
                 scan = scan_page(frame)
                 self.assertIsNone(scan.corners)
+                self.assertIsNotNone(scan.suggested_corners)
                 self.assertEqual(scan.clean.shape, frame.shape[:2])
 
     def test_crops_a_page_with_weak_edges(self):
