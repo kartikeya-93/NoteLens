@@ -19,6 +19,31 @@ The benchmark sampled 100 zero-based test rows with `sorted(random.Random(1201).
 .venv/bin/python -m ml.evaluate_ocr --manifest results/public-benchmark/gnhk-expanded-manifest.csv --split holdout --engine both
 ```
 
+### TrOCR handwriting pilot
+
+This pilot used 16 cleaned scans sampled from the same GNHK manifest before recognition. Microsoft trained the small TrOCR model for single handwritten lines. The pilot fed it crops proposed by Apple Vision and kept the app's reading order. Both page baselines used the same cleaned images. The comparison measures this line detection and recognition setup. [Microsoft model card](https://huggingface.co/microsoft/trocr-small-handwritten) · [Pinned ONNX export](https://huggingface.co/Xenova/trocr-small-handwritten/tree/9ef961fec33b56615026fbe77b9da68d6237cddb)
+
+| Engine | CER on the 16 cleaned pages |
+| --- | ---: |
+| Apple Vision | 52.8% |
+| Tesseract | 69.8% |
+| TrOCR small, quantized, on Vision line crops | 70.7% |
+
+The 16 reference transcripts contained 4,725 normalized characters. Apple Vision proposed 239 line regions. TrOCR was less accurate than Vision on all 16 pages, and its median added runtime was about three seconds per page. TrOCR is available in the evaluation script.
+
+To reproduce on a Mac, install the optional ONNX runtime dependencies and set up Tesseract as described in the README. Download the following checkpoint files to `results/models/trocr-small-handwritten`, then run the pilot.
+
+```bash
+model_dir=results/models/trocr-small-handwritten
+checkpoint=https://huggingface.co/Xenova/trocr-small-handwritten/resolve/9ef961fec33b56615026fbe77b9da68d6237cddb
+mkdir -p "$model_dir"
+curl --fail --location --remote-name-all --output-dir "$model_dir" \
+  "$checkpoint/preprocessor_config.json" "$checkpoint/generation_config.json" \
+  "$checkpoint/tokenizer.json" "$checkpoint/onnx/encoder_model_quantized.onnx" \
+  "$checkpoint/onnx/decoder_model_quantized.onnx"
+.venv/bin/python -m ml.evaluate_trocr --manifest results/public-benchmark/gnhk-expanded-manifest.csv
+```
+
 ## Automatic cropping
 
 A crop passes when its polygon has at least 0.85 intersection over union with the annotated page. Images with clipped edges or several notes where a single-page crop could discard content are scored on whether NoteLens keeps the full frame.

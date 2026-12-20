@@ -7,6 +7,7 @@ struct Fragment: Encodable {
     let x: Double
     let y: Double
     let height: Double
+    let width: Double
 }
 
 func recognize(_ url: URL) throws -> [Fragment] {
@@ -31,7 +32,7 @@ func recognize(_ url: URL) throws -> [Fragment] {
     return (request.results ?? []).compactMap { observation in
         guard let text = observation.topCandidates(1).first?.string else { return nil }
         let box = observation.boundingBox
-        return Fragment(text: text, x: box.minX, y: box.midY, height: box.height)
+        return Fragment(text: text, x: box.minX, y: box.midY, height: box.height, width: box.width)
     }
 }
 

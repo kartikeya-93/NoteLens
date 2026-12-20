@@ -37,6 +37,9 @@ class VisionOCR:
         self.compile_lock = Lock()
 
     def recognize(self, *images: Path) -> list[str]:
+        return [reading_order(fragments) for fragments in self.recognize_fragments(*images)]
+
+    def recognize_fragments(self, *images: Path) -> list[list[dict]]:
         if sys.platform != "darwin":
             raise RuntimeError("Apple Vision OCR requires macOS.")
 
@@ -53,7 +56,7 @@ class VisionOCR:
             [self.binary, *images], capture_output=True, text=True, check=True,
             timeout=60 * len(images),
         )
-        return [reading_order(fragments) for fragments in json.loads(result.stdout)]
+        return json.loads(result.stdout)
 
 
 class TesseractOCR:
