@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="theme-color" content="#f7f6f2">
+    <meta name="theme-color" content="#f5f5ed">
     <title>NoteLens</title>
     <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
     <link rel="icon" type="image/png" sizes="192x192" href="/assets/icon-192.png">
@@ -18,72 +18,83 @@
   <body>
     <header class="site-header">
       <div class="shell">
-        <a class="brand" href="/">
+        <a class="brand" href="#scan">
           <span class="brand-mark" aria-hidden="true"></span>
           NoteLens
         </a>
-        <button class="button button-secondary" id="install-notelens" type="button" hidden>Install NoteLens</button>
+        <nav class="site-nav" aria-label="Workspace">
+          <a href="#scan">Scan</a>
+          <a href="#library">Library</a>
+          <button class="button button-secondary" id="install-notelens" type="button" aria-label="Install NoteLens" hidden>Install</button>
+        </nav>
       </div>
     </header>
 
     <main class="shell workspace">
-      <div class="workspace-heading">
-        <h1>Scan a notebook page</h1>
-        <button class="button button-secondary" id="open-import" type="button">Import multiple photos</button>
-      </div>
       <p class="connection-status" id="connection-status" role="status" hidden>
         Offline. Connect to the NoteLens server to scan or open saved pages.
       </p>
-      <form id="scan-form">
-        <input id="photo" name="photo" type="file"
-          accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif" hidden>
-        <div class="drop-zone" id="drop-zone">
-          <button class="button button-secondary" id="choose-photo" type="button">
-            Choose photo
-          </button>
-          <button class="button button-secondary" id="open-camera" type="button">Use camera</button>
-          <input id="native-camera" type="file" accept="image/*" capture="environment" hidden>
-          <div class="file-info">
-            <span id="filename">JPEG, PNG, HEIC or WebP</span>
-            <span class="file-hint">Or drop a photo here</span>
+      <section id="scan" aria-labelledby="scan-title">
+        <h1 id="scan-title">Scan a notebook page</h1>
+        <form id="scan-form" class="scan-intake">
+          <div class="camera-intake">
+            <div class="page-guide" aria-hidden="true"><span></span></div>
+            <div>
+              <h2>Scan with your camera</h2>
+              <p>Keep all four corners in the frame.</p>
+              <button class="button" id="open-camera" type="button">Use camera</button>
+              <input id="native-camera" type="file" accept="image/*" capture="environment" hidden>
+            </div>
+          </div>
+          <div class="upload-intake">
+            <input id="photo" name="photo" type="file"
+              accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif" hidden>
+            <div class="drop-zone" id="drop-zone">
+              <div class="file-info">
+                <h2>Upload a photo</h2>
+                <span id="filename">JPEG, PNG, HEIC or WebP</span>
+                <span class="file-hint">Or drop a photo here</span>
+              </div>
+              <button class="button button-secondary" id="choose-photo" type="button">Choose photo</button>
+            </div>
+            <div class="intake-actions">
+              <button class="button button-secondary" id="open-import" type="button">Import multiple photos</button>
+              <button class="button button-primary" id="scan-photo" type="submit" disabled hidden>Scan photo</button>
+            </div>
+          </div>
+        </form>
+
+        <div class="review-workspace" id="scan-review" tabindex="-1">
+          <p class="status" id="status" role="status"></p>
+          <div class="comparison">
+            <section class="preview-card" id="cleaned-card" aria-labelledby="cleaned-title" hidden>
+              <header class="preview-header review-header">
+                <h2 id="cleaned-title">Cleaned scan</h2>
+                <div class="scan-actions review-actions">
+                  <button class="button button-secondary" id="adjust-crop" type="button" hidden>Adjust crop</button>
+                  <button class="button button-secondary" id="read-text" type="button" hidden>Read text</button>
+                  <a class="button button-primary" id="save-shortcut" href="#save-page" hidden>Save to library</a>
+                </div>
+              </header>
+              <div class="preview">
+                <img id="cleaned" alt="Cleaned notebook scan" hidden>
+              </div>
+              <div class="scan-actions preview-tools">
+                <button class="read-text" id="restore-full-frame" type="button" hidden>Restore full photo</button>
+                <button class="read-text" id="rotate-scan" type="button" hidden>Rotate right</button>
+                <a class="download" id="download" download hidden>Download PNG</a>
+              </div>
+            </section>
+            <details class="preview-card" id="original-card" hidden>
+              <summary class="preview-header disclosure-heading">Original photo</summary>
+              <div class="preview">
+                <img id="original" alt="Original notebook photo" hidden>
+                <p id="original-placeholder"></p>
+              </div>
+            </details>
           </div>
         </div>
-        <button class="button button-primary" id="scan-photo" type="submit" disabled>
-          Scan photo
-        </button>
-      </form>
-
-      <p class="status" id="status" role="status"></p>
-
-      <div class="comparison">
-        <section class="preview-card" aria-labelledby="original-title">
-          <header class="preview-header">
-            <h2 id="original-title">Original</h2>
-          </header>
-          <div class="preview">
-            <img id="original" alt="Original notebook photo" hidden>
-            <p id="original-placeholder">No photo selected</p>
-          </div>
-        </section>
-
-        <section class="preview-card" aria-labelledby="cleaned-title">
-          <header class="preview-header">
-            <h2 id="cleaned-title">Cleaned scan</h2>
-            <div class="scan-actions">
-              <button class="read-text" id="adjust-crop" type="button" hidden>Adjust crop</button>
-              <button class="read-text" id="restore-full-frame" type="button" hidden>Restore full photo</button>
-              <button class="read-text" id="rotate-scan" type="button" hidden>Rotate right</button>
-              <button class="read-text" id="read-text" type="button" hidden>Read text</button>
-              <a class="download" id="download" download hidden>Download PNG</a>
-              <a class="download" id="save-shortcut" href="#save-page" hidden>Save to library</a>
-            </div>
-          </header>
-          <div class="preview">
-            <img id="cleaned" alt="Cleaned notebook scan" hidden>
-            <p id="cleaned-placeholder">No scan yet</p>
-          </div>
-        </section>
-      </div>
+      </section>
 
       <section class="preview-card transcript" id="transcript" aria-labelledby="transcript-title" hidden>
         <header class="preview-header">
@@ -111,44 +122,65 @@
         </div>
       </section>
 
-      <form class="library-controls" id="save-page" tabindex="-1" hidden>
-        <label for="page-title">Page title</label>
-        <input id="page-title" name="title" maxlength="160" required>
-        <label for="page-subject">Subject</label>
-        <input id="page-subject" name="subject" list="subject-options" maxlength="100">
-        <label for="page-tags">Tags</label>
-        <input id="page-tags" name="tags" maxlength="400" placeholder="Separate tags with commas">
-        <button class="button button-primary" type="submit">Save to library</button>
-        <p class="status" id="save-status" role="status"></p>
+      <form class="preview-card save-card" id="save-page" aria-labelledby="save-title" tabindex="-1" hidden>
+        <h2 id="save-title" class="preview-header">Page details</h2>
+        <div class="transcript-body">
+          <div class="save-fields">
+            <label for="page-title">Page title
+              <input id="page-title" name="title" maxlength="160" required>
+            </label>
+            <label for="page-subject">Subject
+              <input id="page-subject" name="subject" list="subject-options" maxlength="100" placeholder="Optional">
+            </label>
+            <label for="page-tags">Tags
+              <input id="page-tags" name="tags" maxlength="400" placeholder="Separate tags with commas">
+            </label>
+          </div>
+          <div class="save-actions">
+            <button class="button button-primary" type="submit">Save to library</button>
+            <p class="status" id="save-status" role="status"></p>
+          </div>
+        </div>
       </form>
 
-      <section class="preview-card transcript" aria-labelledby="library-title">
-        <header class="preview-header">
+      <section class="library-section" id="library" aria-labelledby="library-title">
+        <header class="library-heading">
           <h2 id="library-title">Library</h2>
-          <div class="scan-actions">
-            <a class="download" id="export-library" download hidden>Export shown pages as PDF</a>
-            <a class="download" href="/library.sqlite3" download>Download library backup</a>
-          </div>
         </header>
-        <div class="transcript-body">
+        <div class="preview-card transcript-body">
           <form class="library-controls" id="search-library" role="search">
             <label for="library-query">Search saved pages</label>
-            <input type="search" id="library-query" placeholder="Title, tags, or transcript">
-            <label for="library-mode">Match</label>
-            <select id="library-mode">
-              <option value="keyword">Keywords</option>
-              <option value="meaning">Meaning</option>
-            </select>
-            <label for="library-subject">Filter by subject</label>
-            <input id="library-subject" list="subject-options" placeholder="All subjects">
-            <label for="library-tag">Filter by tag</label>
-            <input id="library-tag" list="tag-options" placeholder="All tags">
-            <button class="button button-secondary" type="submit">Search</button>
+            <div class="search-row">
+              <input type="search" id="library-query" placeholder="Title, tags, or transcript">
+              <select id="library-mode" aria-label="Match">
+                <option value="keyword">Keywords</option>
+                <option value="meaning">Meaning</option>
+              </select>
+              <button class="button button-primary" type="submit">Search</button>
+            </div>
+            <details class="library-options" id="library-filters">
+              <summary class="disclosure-heading">Filters</summary>
+              <div class="filter-fields">
+                <label for="library-subject">Filter by subject
+                  <input id="library-subject" list="subject-options" placeholder="All subjects">
+                </label>
+                <label for="library-tag">Filter by tag
+                  <input id="library-tag" list="tag-options" placeholder="All tags">
+                </label>
+              </div>
+            </details>
           </form>
+          <details class="library-options">
+            <summary class="disclosure-heading">Export and backup</summary>
+            <div class="scan-actions">
+              <a class="download" id="export-library" download hidden>Export shown pages as PDF</a>
+              <a class="download" href="/library.sqlite3" download>Download library backup</a>
+            </div>
+            <label class="pdf-options">
+              <input id="pdf-include-text" type="checkbox"> Include searchable transcript text in PDFs
+            </label>
+          </details>
           <p class="status" id="library-status" role="status"></p>
-          <label class="pdf-options">
-            <input id="pdf-include-text" type="checkbox"> Include searchable transcript text in PDFs
-          </label>
           <section class="pdf-selection" id="pdf-selection" aria-labelledby="pdf-selection-title" hidden>
             <header class="preview-header">
               <h3 id="pdf-selection-title">PDF selection</h3>

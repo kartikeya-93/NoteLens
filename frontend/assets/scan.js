@@ -5,10 +5,12 @@ const scanButton = document.querySelector("#scan-photo");
 const dropZone = document.querySelector("#drop-zone");
 const filename = document.querySelector("#filename");
 const status = document.querySelector("#status");
+const scanReview = document.querySelector("#scan-review");
+const originalCard = document.querySelector("#original-card");
 const original = document.querySelector("#original");
 const originalPlaceholder = document.querySelector("#original-placeholder");
+const cleanedCard = document.querySelector("#cleaned-card");
 const cleaned = document.querySelector("#cleaned");
-const cleanedPlaceholder = document.querySelector("#cleaned-placeholder");
 const download = document.querySelector("#download");
 const readText = document.querySelector("#read-text");
 const transcript = document.querySelector("#transcript");
@@ -33,6 +35,7 @@ const libraryQuery = document.querySelector("#library-query");
 const libraryMode = document.querySelector("#library-mode");
 const librarySubject = document.querySelector("#library-subject");
 const libraryTag = document.querySelector("#library-tag");
+const libraryFilters = document.querySelector("#library-filters");
 const subjectOptions = document.querySelector("#subject-options");
 const tagOptions = document.querySelector("#tag-options");
 const pageEditor = document.querySelector("#page-editor");
@@ -97,9 +100,9 @@ async function upload(path, body, signal, fallbackMessage, method = "POST") {
 }
 
 function clearScan() {
+  cleanedCard.hidden = true;
   cleaned.hidden = true;
   cleaned.removeAttribute("src");
-  cleanedPlaceholder.hidden = false;
   download.hidden = true;
   download.removeAttribute("href");
   if (scanUrl) URL.revokeObjectURL(scanUrl);
@@ -155,7 +158,7 @@ function displayScan(png, headers) {
   scanUrl = URL.createObjectURL(png);
   cleaned.src = scanUrl;
   cleaned.hidden = false;
-  cleanedPlaceholder.hidden = true;
+  cleanedCard.hidden = false;
   download.href = scanUrl;
   adjustCrop.hidden = original.hidden;
   adjustCrop.textContent = suggestedCorners ? "Review crop" : "Adjust crop";
@@ -192,12 +195,15 @@ function selectPhoto(photo) {
 
   selectedPhoto = photo;
   filename.textContent = photo.name;
+  originalCard.hidden = false;
+  originalCard.open = true;
   original.hidden = true;
   originalPlaceholder.hidden = false;
   originalPlaceholder.textContent = "Loading preview…";
   if (originalUrl) URL.revokeObjectURL(originalUrl);
   originalUrl = URL.createObjectURL(photo);
   original.src = originalUrl;
+  scanButton.hidden = false;
   scanButton.disabled = false;
 }
 
@@ -300,6 +306,8 @@ form.addEventListener("submit", async (event) => {
     if (suggestedCorners) showStatus(status, "Full photo kept. Review the crop to include all your writing.");
     else if (scanCorners) showStatus(status, "Page cropped and straightened.");
     else showStatus(status, "Full photo kept. Use Adjust crop, or retake the photo with all four page corners visible.");
+    originalCard.open = window.matchMedia("(min-width: 48rem)").matches;
+    scanReview.focus();
   } catch (error) {
     if (activeScan === controller) showStatus(status, error.message, true);
   } finally {
@@ -637,6 +645,7 @@ async function refreshLibrary(expandedId) {
           button.setAttribute("aria-label", `Filter by tag ${label}`);
           button.addEventListener("click", () => {
             libraryTag.value = label;
+            libraryFilters.open = true;
             libraryTag.focus();
             refreshLibrary(page.id);
           });
