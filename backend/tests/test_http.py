@@ -180,6 +180,42 @@ class HttpTests(unittest.IsolatedAsyncioTestCase):
             color_crop = straighten(np.asarray(photo), points)
         np.testing.assert_array_equal(cleaned, np.rot90(clean_page(np.rot90(raw), color=color_crop), -1))
 
+    async def test_export_scans_to_pdf_without_saving_pages(self):
+        landscape = BytesIO()
+        with Image.open(BytesIO(self.original)) as photo:
+            photo.transpose(Image.Transpose.ROTATE_90).save(landscape, format="PNG")
+        response = await self.http.post("/scan/document.pdf", params={"include_text": "true"}, files=[
+            ("scans", ("first.png", landscape.getvalue(), "image/png")),
+            ("transcripts", (None, "First handwritten page")),
+            ("scans", ("second.png", self.original, "image/png")),
+            ("transcripts", (None, "")),
+        ])
+        self.assertEqual(response.status_code, 200, response.text[:200] if not response.is_success else "")
+        self.assertEqual(response.headers["cache-control"], "no-store")
+        pages = PdfReader(BytesIO(response.content)).pages
+        self.assertEqual(len(pages), 2)
+        self.assertGreater(pages[0].mediabox.width, pages[0].mediabox.height)
+        self.assertLess(pages[1].mediabox.width, pages[1].mediabox.height)
+        self.assertIn("First handwritten page", pages[0].extract_text())
+        self.assertEqual(pages[1].extract_text(), "")
+        self.assertEqual((await self.http.get("/pages")).json(), [])
+
+    async def test_draft_pdf_rejects_invalid_uploads_and_checks_size_limits(self):
+        file = ("scans", ("scan.png", self.original, "image/png"))
+        invalid = await self.http.post(
+            "/scan/document.pdf", files=[("scans", ("wrong.png", b"damaged", "image/png"))],
+        )
+        self.assertEqual(invalid.status_code, 400)
+        mismatched = await self.http.post(
+            "/scan/document.pdf", files=[file, file, ("transcripts", (None, "Only one transcript"))],
+        )
+        self.assertEqual(mismatched.status_code, 422)
+        too_many = await self.http.post("/scan/document.pdf", files=[file] * 21)
+        self.assertEqual(too_many.status_code, 422)
+        with patch("backend.app.main.MAX_DOCUMENT_BYTES", len(self.original)):
+            too_large = await self.http.post("/scan/document.pdf", files=[file, file])
+        self.assertEqual(too_large.status_code, 413)
+
     async def test_library_keeps_images_and_can_export_and_back_up(self):
         scan = await self.scan()
         page_id = uuid4()

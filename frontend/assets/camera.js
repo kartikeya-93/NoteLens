@@ -166,8 +166,14 @@ openCamera.addEventListener("click", async () => {
   }
 });
 
+function scanCameraPhoto(photo) {
+  if (!photo) return;
+  selectPhoto(photo);
+  form.requestSubmit();
+}
+
 nativeCamera.addEventListener("change", () => {
-  selectPhoto(nativeCamera.files[0]);
+  scanCameraPhoto(nativeCamera.files[0]);
   nativeCamera.value = "";
 });
 
@@ -197,6 +203,6 @@ capturePhoto.addEventListener("click", () => {
     }
     stopCamera();
     cameraDialog.close();
-    selectPhoto(new File([blob], "Camera capture.jpg", { type: "image/jpeg" }));
+    scanCameraPhoto(new File([blob], "Camera capture.jpg", { type: "image/jpeg" }));
   }, "image/jpeg", 0.93);
 });

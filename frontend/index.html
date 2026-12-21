@@ -8,12 +8,13 @@
     <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
     <link rel="icon" type="image/png" sizes="192x192" href="/assets/icon-192.png">
     <link rel="apple-touch-icon" href="/assets/icon-192.png">
-    <link rel="stylesheet" href="/assets/scan.css?v=19">
+    <link rel="stylesheet" href="/assets/scan.css?v=20">
     <script src="/assets/pdf-selection.js" defer></script>
-    <script src="/assets/scan.js?v=18" defer></script>
+    <script src="/assets/scan.js?v=20" defer></script>
+    <script src="/assets/document-draft.js" defer></script>
     <script src="/assets/restore-library.js" defer></script>
     <script src="/assets/batch-import.js" defer></script>
-    <script src="/assets/camera.js" defer></script>
+    <script src="/assets/camera.js?v=20" defer></script>
     <script src="/assets/install.js" defer></script>
   </head>
   <body>
@@ -61,6 +62,7 @@
               </div>
               <div class="intake-actions">
                 <button class="button button-secondary" id="open-import" type="button">Import multiple photos</button>
+                <button class="button button-secondary" id="open-draft" type="button" hidden>PDF pages</button>
                 <button class="button button-primary" id="scan-photo" type="submit" disabled hidden>Scan photo</button>
               </div>
             </div>
@@ -82,6 +84,7 @@
                   <img id="cleaned" alt="Cleaned notebook scan" hidden>
                 </div>
                 <div class="scan-actions preview-tools">
+                  <button class="button button-secondary" id="add-draft" type="button">Add to PDF</button>
                   <button class="read-text" id="restore-full-frame" type="button" hidden>Restore full photo</button>
                   <button class="read-text" id="rotate-scan" type="button" hidden>Rotate right</button>
                   <a class="download" id="download" download hidden>Download PNG</a>
@@ -201,6 +204,23 @@
       </section>
       <datalist id="subject-options"></datalist>
       <datalist id="tag-options"></datalist>
+      <dialog class="workspace-dialog" id="draft-dialog" aria-labelledby="draft-title">
+        <header class="draft-header">
+          <h2 id="draft-title">PDF pages</h2>
+          <button class="button button-secondary" id="close-draft" type="button" autofocus>Close</button>
+        </header>
+        <p>Pages stay in this tab until you reload or close it.</p>
+        <ol id="draft-pages" aria-label="PDF page order"></ol>
+        <label class="pdf-options">
+          <input id="draft-include-text" type="checkbox" checked> Include text from reviewed pages
+        </label>
+        <p class="status" id="draft-status" role="status"></p>
+        <div class="crop-actions draft-actions">
+          <button class="button button-secondary" id="draft-next-camera" type="button">Scan next page</button>
+          <button class="button button-secondary" id="draft-next-photo" type="button">Choose next photo</button>
+          <button class="button button-primary" id="download-draft" type="button">Download PDF</button>
+        </div>
+      </dialog>
       <dialog class="workspace-dialog" id="restore-dialog" aria-labelledby="restore-title">
         <h2 id="restore-title">Restore library backup</h2>
         <p>Choose a NoteLens backup to add missing pages to your library.</p>

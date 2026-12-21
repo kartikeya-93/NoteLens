@@ -37,6 +37,8 @@ from backend.app.services.semantic import search_model
 
 MAX_BACKUP_BYTES = 1024 ** 3
 BACKUP_MEDIA_TYPE = "application/vnd.sqlite3"
+MAX_DOCUMENT_PAGES = 20
+MAX_DOCUMENT_BYTES = 64 * 1024 * 1024
 PHOTO_DOWNLOADS = {
     "JPEG": ("image/jpeg", "jpg"),
     "PNG": ("image/png", "png"),
@@ -446,6 +448,26 @@ def pdf_attachment(pdf: bytes | None, filename: str) -> Response:
         "Content-Disposition": f'attachment; filename="{filename}"',
         "Cache-Control": "no-store",
     })
+
+
+@app.post("/scan/document.pdf")
+def scanned_document_pdf(
+    scans: Annotated[list[UploadFile], File(min_length=1, max_length=MAX_DOCUMENT_PAGES)],
+    transcripts: Annotated[list[str] | None, Form()] = None,
+    include_text: bool = False,
+) -> Response:
+    if sum(scan.size or 0 for scan in scans) > MAX_DOCUMENT_BYTES:
+        raise HTTPException(413, "Keep the PDF's scans under 64 MiB in total.")
+    texts = transcripts if transcripts is not None else [""] * len(scans)
+    if len(texts) != len(scans) or any(len(text) > 100_000 for text in texts):
+        raise HTTPException(422, "Provide up to 100,000 characters of text per scan.")
+    for scan in scans:
+        check_png(scan)
+    pages = ((scan.file.read(), text) for scan, text in zip(scans, texts, strict=True))
+    try:
+        return pdf_attachment(export_scans(pages, include_text=include_text), "notelens-document.pdf")
+    except (OSError, ValueError) as error:
+        raise HTTPException(400, "One of the scans could not be included in the PDF.") from error
 
 
 @app.get("/pages/{page_id}/pdf")

@@ -117,7 +117,15 @@ importer shows which photos were saved and lets you retry failed files.
 **Use camera** opens a live preview on localhost or over HTTPS when camera
 access is available. It checks for low light, low detail, and pages that may
 extend out of the frame. Other browsers can use their built-in camera picker
-when supported.
+when supported. Taking a photo starts the scan and opens its review.
+
+To make a PDF straight from the scanner, review a scan and choose
+**Add to PDF**. Use **Scan next page** or **Choose next photo** to keep adding
+pages, then reorder them and choose **Download PDF**. To add recognized text,
+read and review it before adding the scan. Choose **Update PDF page** after
+editing a scan that is already in the document. The draft holds up to 20 scans
+with a combined limit of 64 MiB and stays in the current tab until it reloads
+or closes.
 
 On localhost or an HTTPS deployment, supporting browsers can install NoteLens
 as a standalone app. Use **Install NoteLens** if shown, or your browser's

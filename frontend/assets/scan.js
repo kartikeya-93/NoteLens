@@ -14,6 +14,7 @@ const original = document.querySelector("#original");
 const originalPlaceholder = document.querySelector("#original-placeholder");
 const cleanedCard = document.querySelector("#cleaned-card");
 const cleaned = document.querySelector("#cleaned");
+const addDraft = document.querySelector("#add-draft");
 const download = document.querySelector("#download");
 const readText = document.querySelector("#read-text");
 const transcript = document.querySelector("#transcript");
@@ -131,6 +132,7 @@ function clearScan() {
   cleanedCard.hidden = true;
   cleaned.hidden = true;
   cleaned.removeAttribute("src");
+  addDraft.textContent = "Add to PDF";
   download.hidden = true;
   download.removeAttribute("href");
   if (scanUrl) URL.revokeObjectURL(scanUrl);
