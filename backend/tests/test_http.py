@@ -1,5 +1,6 @@
 from io import BytesIO
 import json
+import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -32,6 +33,7 @@ class HttpTests(unittest.IsolatedAsyncioTestCase):
         self.directory = Path(self.enterContext(TemporaryDirectory()))
         path = self.directory / "active.sqlite3"
         self.enterContext(patch.dict("os.environ", {"NOTELENS_LIBRARY_PATH": str(path), "NOTELENS_OCR_ENGINE": "tesseract"}))
+        os.environ.pop("NOTELENS_ACCESS_PASSWORD", None)
         await self.enterAsyncContext(app.router.lifespan_context(app))
         self.http = await self.enterAsyncContext(httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app),
@@ -43,6 +45,27 @@ class HttpTests(unittest.IsolatedAsyncioTestCase):
         return await self.http.post(
             "/scan", data=fields, files={"photo": ("photo.png", self.original, "image/png")},
         )
+
+    async def test_hosted_password_protects_library_and_preserves_same_origin_requests(self):
+        auth = ("notelens", "hosted-test-password")
+        with patch.object(app.state, "access_password", auth[1]):
+            for path in ("/", "/pages", "/library.sqlite3", "/manifest.webmanifest"):
+                with self.subTest(path=path):
+                    response = await self.http.get(path)
+                    self.assertEqual(response.status_code, 401)
+                    self.assertEqual(response.headers["WWW-Authenticate"], 'Basic realm="NoteLens"')
+            self.assertEqual((await self.http.get("/healthz")).json(), {"status": "ok"})
+            self.assertEqual((await self.http.get("/pages", auth=("notelens", "wrong"))).status_code, 401)
+            response = await self.http.get("/pages", auth=auth)
+            self.assertEqual(response.json(), [])
+            self.assertEqual(response.headers["Cache-Control"], "no-store")
+            source = {"photo": ("photo.png", self.original, "image/png")}
+            blocked = await self.http.post("/scan", auth=auth, files=source, headers={"Origin": "https://other.test"})
+            self.assertEqual(blocked.status_code, 403)
+            scanned = await self.http.post("/scan", auth=auth, files=source, headers={"Origin": "http://testserver"})
+            self.assertEqual(scanned.status_code, 200)
+            self.assertEqual(scanned.headers["X-Page-Detected"], "true")
+            self.assertEqual((await self.http.get("/library.sqlite3", auth=auth)).status_code, 200)
 
     async def test_scan_preview_rotation_and_manual_crop(self):
         image = await self.http.post("/preview", files={"photo": ("photo.png", self.original, "image/png")})

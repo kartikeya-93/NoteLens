@@ -1,6 +1,7 @@
 """Local HTTP entry point for the NoteLens scanner."""
 
 from contextlib import asynccontextmanager, closing
+from hmac import compare_digest
 from io import BytesIO
 import json
 import os
@@ -10,11 +11,13 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory, mkstemp
 from typing import Annotated, Literal
+from urllib.parse import urlsplit
 from uuid import UUID
 
 import cv2
 from fastapi import Body, Depends, FastAPI, File, Form, HTTPException, Request, Response, UploadFile
 from fastapi.responses import FileResponse
+from fastapi.security import HTTPBasic
 from fastapi.staticfiles import StaticFiles
 import numpy as np
 from PIL import Image
@@ -39,10 +42,14 @@ PHOTO_DOWNLOADS = {
 }
 ROOT = Path(__file__).resolve().parents[2]
 FRONTEND = ROOT / "frontend"
+SIGN_IN = HTTPBasic(realm="NoteLens", auto_error=False)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    app.state.access_password = os.environ.get("NOTELENS_ACCESS_PASSWORD")
+    if app.state.access_password is not None and (not app.state.access_password or not app.state.access_password.isascii()):
+        raise RuntimeError("Use a nonempty ASCII password for NOTELENS_ACCESS_PASSWORD or omit it for local use.")
     app.state.library = Library(Path(os.environ.get("NOTELENS_LIBRARY_PATH", ROOT / "results/library.sqlite3")))
     with TemporaryDirectory(prefix="notelens-vision-") as directory:
         default_engine = "vision" if sys.platform == "darwin" else "tesseract"
@@ -53,6 +60,43 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="NoteLens", lifespan=lifespan)
 app.mount("/assets", StaticFiles(directory=FRONTEND / "assets"), name="assets")
+
+
+@app.middleware("http")
+async def protect_hosted_library(request: Request, call_next):
+    password = request.app.state.access_password
+    if password is None or (request.method == "GET" and request.url.path == "/healthz"):
+        return await call_next(request)
+
+    try:
+        credentials = await SIGN_IN(request)
+    except HTTPException:
+        credentials = None
+    if (
+        credentials is None or credentials.username != "notelens"
+        or not compare_digest(credentials.password.encode("utf-8"), password.encode("utf-8"))
+    ):
+        return Response("Sign in to NoteLens.", status_code=401, headers={
+            "WWW-Authenticate": 'Basic realm="NoteLens"', "Cache-Control": "no-store",
+        })
+
+    if request.method not in {"GET", "HEAD", "OPTIONS"}:
+        origin = request.headers.get("Origin")
+        try:
+            same_host = not origin or urlsplit(origin).netloc.lower() == request.url.netloc.lower()
+        except ValueError:
+            same_host = False
+        if not same_host or request.headers.get("Sec-Fetch-Site") in {"cross-site", "same-site"}:
+            return Response("Open NoteLens to make changes.", status_code=403, headers={"Cache-Control": "no-store"})
+
+    response = await call_next(request)
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@app.get("/healthz", include_in_schema=False)
+def health() -> dict[str, str]:
+    return {"status": "ok"}
 
 
 @app.get("/", include_in_schema=False)

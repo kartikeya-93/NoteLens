@@ -3,6 +3,8 @@ services:
     build: .
     ports:
       - "127.0.0.1:${NOTELENS_PORT:-8000}:8000"
+    environment:
+      - NOTELENS_ACCESS_PASSWORD
     volumes:
       - library:/app/results
 

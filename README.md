@@ -219,6 +219,23 @@ the one used by the virtual environment.
 To set up semantic search in the container, run
 `docker compose run --rm notelens python -m ml.download_search_model`.
 
+### Use NoteLens without the Mac running
+
+Run the Docker image on an always-on server with an HTTPS URL. Set
+`NOTELENS_ACCESS_PASSWORD` to a strong, unique ASCII password in the server's
+secret settings. The sign-in username is `notelens`. Keep the password in the
+hosting account or local `.env` file. The public health check is `/healthz`.
+
+Mount persistent storage at `/app/results` so the library survives restarts.
+The container listens on `PORT`, which defaults to `8000`. An empty deployment
+starts with a fresh library. To transfer a library, download its SQLite backup
+and place the copy at `/app/results/library.sqlite3` before starting the server.
+The Docker image reads handwriting locally with Tesseract. For meaning search,
+run `python -m ml.download_search_model` once with the persistent disk attached.
+
+Open the hosted HTTPS URL in Chrome on Android and sign in. Use Chrome's
+**Install** option to put NoteLens on the home screen.
+
 ## Run the tests
 
 ```bash
