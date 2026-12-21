@@ -108,6 +108,23 @@ Across the 100 GNHK photos, the detector cropped all 10 labeled full pages and k
 
 An ink check rejected a half-page crop on a generated handwritten page with a hard shadow. The full-frame shortcut was verified in a phone browser emulator, where it restored the original dimensions and retained transcript edits. Use **Restore full photo** under **Cleaned scan** to recover the entire image after an automatic crop.
 
+### Broken page edges
+
+When the usual detectors cannot confirm a crop, NoteLens can reconstruct
+corners from visible stretches of the page sides. An automatic crop requires
+edge support and a light-to-dark transition on all four sides, with no
+competing outline of similar strength. The writing check still applies.
+We verified this on two angles of a generated photo with shadows and blocked
+corners. Each recovered outline overlapped the annotated page by more than
+97%.
+
+On the same 100 GNHK photos, the automatic results stayed at 10 of 10
+page crops and 87 of 90 full frames. On the 12 labeled SmartDoc photos
+included in the local manifest, all 12 automatic crops still passed.
+In a spot check of 14 saved phone originals, the number of automatic
+crops rose from five to six, with one further outline offered for review.
+The phone spot check records detector outcomes and has no corner annotations.
+
 Use the crop evaluator with the local labels to reproduce the handwriting result.
 
 ```bash

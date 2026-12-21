@@ -12,7 +12,9 @@ const filename = document.querySelector("#filename");
 const status = document.querySelector("#status");
 const scanReview = document.querySelector("#scan-review");
 const originalCard = document.querySelector("#original-card");
+const originalSummary = document.querySelector("#original-summary");
 const original = document.querySelector("#original");
+const originalOutline = document.querySelector("#original-outline");
 const originalPlaceholder = document.querySelector("#original-placeholder");
 const cleanedCard = document.querySelector("#cleaned-card");
 const cleaned = document.querySelector("#cleaned");
@@ -84,10 +86,12 @@ const cropHandles = [...document.querySelectorAll(".crop-handle")];
 const cancelCrop = document.querySelector("#cancel-crop");
 const applyCrop = document.querySelector("#apply-crop");
 const useFullFrame = document.querySelector("#use-full-frame");
+const useDetectedCrop = document.querySelector("#use-detected-crop");
 const restoreFullFrame = document.querySelector("#restore-full-frame");
 const fullFrameCorners = [[0, 0], [1, 0], [1, 1], [0, 1]];
 let scanCorners = null;
 let suggestedCorners = null;
+let detectedOutline = null;
 let cropPoints = [];
 let manualCorners = null;
 let rotation = 0;
@@ -172,6 +176,8 @@ function clearScan() {
   scanThumbnail = null;
   scanCorners = null;
   suggestedCorners = null;
+  detectedOutline = null;
+  drawOriginalOutline();
   manualCorners = null;
   rotation = 0;
   rotateScan.hidden = true;
@@ -218,11 +224,50 @@ function showOriginalPhoto(preview) {
   original.src = originalUrl;
 }
 
-function displayScan({ png, headers, originalPreview, cleanedPreview }) {
+function drawOriginalOutline() {
+  const applied = usesPageCrop(scanCorners);
+  const outline = applied ? scanCorners : suggestedCorners || detectedOutline;
+  originalSummary.textContent = outline
+    ? (applied ? "Original photo with crop outline" : "Original photo with suggested outline")
+    : "Original photo";
+  const { clientWidth, clientHeight, naturalWidth, naturalHeight } = original;
+  const scale = Math.min(clientWidth / naturalWidth, clientHeight / naturalHeight);
+  originalOutline.hidden = !outline || !Number.isFinite(scale) || scale <= 0;
+  if (originalOutline.hidden) return;
+
+  const width = naturalWidth * scale;
+  const height = naturalHeight * scale;
+  const density = Math.min(window.devicePixelRatio || 1, 2);
+  originalOutline.style.width = `${width}px`;
+  originalOutline.style.height = `${height}px`;
+  originalOutline.width = Math.round(width * density);
+  originalOutline.height = Math.round(height * density);
+  const context = originalOutline.getContext("2d");
+  context.scale(density, density);
+  const points = outline.map(([x, y]) => [Math.min(width - 3, Math.max(3, x * width)),
+    Math.min(height - 3, Math.max(3, y * height))]);
+  context.beginPath();
+  context.moveTo(...points[0]);
+  points.slice(1).forEach((point) => context.lineTo(...point));
+  context.closePath();
+  context.setLineDash(applied ? [] : [7, 4]);
+  context.strokeStyle = "#17243ad9";
+  context.lineWidth = 5;
+  context.stroke();
+  context.strokeStyle = applied ? "#a7d6ff" : "#ffd77c";
+  context.lineWidth = 2.5;
+  context.stroke();
+}
+
+new ResizeObserver(drawOriginalOutline).observe(original);
+originalCard.addEventListener("toggle", drawOriginalOutline);
+
+function displayScan({ png, headers, originalPreview, cleanedPreview }, automatic = false) {
   scanImage = png;
   scanThumbnail = cleanedPreview || png;
   scanCorners = JSON.parse(headers.get("X-Page-Corners") || "null");
   suggestedCorners = JSON.parse(headers.get("X-Page-Crop-Suggestion") || "null");
+  if (automatic) detectedOutline = suggestedCorners || (usesPageCrop(scanCorners) ? scanCorners : null);
   if (scanUrl) URL.revokeObjectURL(scanUrl);
   if (cleanedUrl) URL.revokeObjectURL(cleanedUrl);
   scanUrl = URL.createObjectURL(png);
@@ -244,6 +289,7 @@ function displayScan({ png, headers, originalPreview, cleanedPreview }) {
   originalReadingText.value = "";
   showStatus(originalOcrStatus, "");
   rotateScan.hidden = false;
+  drawOriginalOutline();
 }
 
 async function requestScan(photo, corners, angle, signal, previews = false) {
@@ -344,6 +390,7 @@ original.addEventListener("load", () => {
   original.hidden = false;
   originalPlaceholder.hidden = true;
   adjustCrop.hidden = !scanImage;
+  drawOriginalOutline();
 });
 async function loadPhotoPreview() {
   original.hidden = true;
@@ -416,7 +463,7 @@ async function scanSelectedPhoto(review) {
     if (activeScan !== controller) return;
     const result = await requestScan(photo, review?.corners ?? null, review?.rotation ?? 0, controller.signal, true);
     if (activeScan !== controller) return;
-    displayScan(result);
+    displayScan(result, !review?.corners);
     manualCorners = review?.corners ?? null;
     rotation = review?.rotation ?? 0;
     pageId = priorPage?.id ?? documentPageKey;
@@ -491,12 +538,20 @@ const clampUnit = (value) => Math.min(1, Math.max(0, value));
 
 adjustCrop.addEventListener("click", () => {
   if (activeOcr || activeScan || !originalUrl) return;
-  cropPoints = (scanCorners || suggestedCorners || fullFrameCorners)
+  cropPoints = ((usesPageCrop(scanCorners) ? scanCorners : suggestedCorners || detectedOutline) || fullFrameCorners)
     .map((point) => [...point]);
+  useDetectedCrop.hidden = !detectedOutline;
   cropPreview.src = originalUrl;
   drawCrop();
   showStatus(cropStatus, suggestedCorners ? "Move the corners to include the entire page before applying the crop." : "");
   cropDialog.showModal();
+});
+
+useDetectedCrop.addEventListener("click", () => {
+  if (!detectedOutline || activeScan) return;
+  cropPoints = detectedOutline.map((point) => [...point]);
+  drawCrop();
+  showStatus(cropStatus, "Detected outline selected. Check the corners before applying.");
 });
 
 cropHandles.forEach((handle, index) => {
@@ -534,6 +589,7 @@ async function applyPageCorners(points, confirmation) {
   applyCrop.disabled = true;
   cancelCrop.disabled = true;
   useFullFrame.disabled = true;
+  useDetectedCrop.disabled = true;
   restoreFullFrame.disabled = true;
   cropHandles.forEach((handle) => { handle.disabled = true; });
   showStatus(message, "Updating scan…");
@@ -553,6 +609,7 @@ async function applyPageCorners(points, confirmation) {
     applyCrop.disabled = false;
     cancelCrop.disabled = false;
     useFullFrame.disabled = false;
+    useDetectedCrop.disabled = false;
     restoreFullFrame.disabled = false;
     cropHandles.forEach((handle) => { handle.disabled = false; });
   }

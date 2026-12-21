@@ -553,6 +553,18 @@ summary.disclosure-heading:focus-visible {
   object-fit: contain;
 }
 
+.original-preview {
+  position: relative;
+}
+
+#original-outline {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
 .preview > p {
   margin: 0;
   padding: 0.5rem;

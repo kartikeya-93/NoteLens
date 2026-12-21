@@ -7,6 +7,7 @@ import cv2
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
+from backend.app.pipeline.border_lines import find_gapped_outline
 
 LARGE_PAGE_FRACTION = 0.20
 PageEstimator = Callable[[NDArray[np.uint8]], list[NDArray[np.float32]]]
@@ -111,6 +112,14 @@ def choose_page_crop(
         if estimated is not None:
             best = estimated
             safe_outline = confirmed and not crop_excludes_ink(preview, best)
+    if not safe_outline:
+        recovered, confirmed = find_gapped_outline(preview)
+        if recovered is not None:
+            recovered = order_corners(recovered)
+            excludes_ink = crop_excludes_ink(preview, recovered)
+            safe_outline = confirmed and not excludes_ink
+            if safe_outline or (best is None and not excludes_ink):
+                best = recovered
     if best is None:
         return None, None
     original_points = best * original_scale

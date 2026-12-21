@@ -103,6 +103,31 @@ class PageDetectionTests(unittest.TestCase):
         self.assertIsNotNone(result)
         self.assertLess(np.max(np.linalg.norm(result - corners, axis=1)), 12)
 
+    def test_joins_page_edges_when_shadows_and_occlusions_break_the_contour(self):
+        height, width = 650, 820
+        photo = np.full((height, width), 139, dtype=np.uint8)
+        corners = np.float32([[215, 75], [640, 105], [605, 590], [175, 563]])
+        cv2.fillConvexPoly(photo, corners.astype(np.int32), 206)
+        for row in range(6):
+            cv2.putText(photo, "Handwritten lecture notes", (240, 170 + row * 65),
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.75, 65, 2, cv2.LINE_AA)
+        y, x = np.indices(photo.shape)
+        shadow = np.clip((x - 350 + 0.32 * y) / 40, 0, 1)
+        photo = np.uint8(np.maximum(0, photo.astype(np.float32) - shadow * 64))
+        for point in corners[[0, 2]].astype(int):
+            cv2.circle(photo, tuple(point), 61, 137, -1)
+
+        for angle in (0, 17):
+            with self.subTest(angle=angle):
+                transform = cv2.getRotationMatrix2D((width / 2, height / 2), angle, 1)
+                rotated = cv2.warpAffine(photo, transform, (width, height), borderValue=139)
+                expected = cv2.transform(corners[None], transform)[0]
+                detected = detect_page(rotated)
+                self.assertIsNotNone(detected)
+                shared, _ = cv2.intersectConvexConvex(detected, expected)
+                union = cv2.contourArea(detected) + cv2.contourArea(expected) - shared
+                self.assertGreater(shared / union, 0.97)
+
     def test_crops_light_paper_on_a_similarly_light_background(self):
         photo = np.full((640, 900), 193, dtype=np.uint8)
         photo[:, :58] = 159

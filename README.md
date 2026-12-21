@@ -142,6 +142,9 @@ keys, then click **Apply crop**. After a crop, choose **Restore full photo** fro
 the preview to restore the entire photo while keeping cleanup and rotation.
 When NoteLens keeps the full frame because an outline could cut off writing,
 choose **Review crop** to start from the detected corners and adjust them.
+Expand **Original photo** to see the page outline on the source image.
+In the crop editor, **Use detected outline** returns to the automatic corners
+so you can check them before applying the crop.
 With Apple Vision enabled on the Mac, NoteLens can suggest an outline when
 OpenCV cannot confirm the edges. It applies that crop automatically only when
 multiple views agree and the crop passes the writing check. Scan cleanup uses

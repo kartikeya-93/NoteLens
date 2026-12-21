@@ -8,10 +8,10 @@
     <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
     <link rel="icon" type="image/png" sizes="192x192" href="/assets/icon-192.png">
     <link rel="apple-touch-icon" href="/assets/icon-192.png">
-    <link rel="stylesheet" href="/assets/scan.css?v=21">
+    <link rel="stylesheet" href="/assets/scan.css?v=23">
     <script src="/assets/pdf-selection.js" defer></script>
     <script src="/assets/scan-recovery.js" defer></script>
-    <script src="/assets/scan.js?v=22" defer></script>
+    <script src="/assets/scan.js?v=23" defer></script>
     <script src="/assets/document-draft.js?v=22" defer></script>
     <script src="/assets/restore-library.js" defer></script>
     <script src="/assets/batch-import.js" defer></script>
@@ -108,9 +108,10 @@
                 </div>
               </section>
               <details class="preview-card" id="original-card" hidden>
-                <summary class="preview-header disclosure-heading">Original photo</summary>
-                <div class="preview">
+                <summary class="preview-header disclosure-heading" id="original-summary">Original photo</summary>
+                <div class="preview original-preview">
                   <img id="original" alt="Original notebook photo" hidden>
+                  <canvas id="original-outline" aria-hidden="true" hidden></canvas>
                   <p id="original-placeholder"></p>
                 </div>
               </details>
@@ -299,6 +300,7 @@
         <p class="status" id="crop-status" role="status"></p>
         <div class="crop-actions">
           <button class="button button-secondary" id="cancel-crop" type="button">Cancel</button>
+          <button class="button button-secondary" id="use-detected-crop" type="button" hidden>Use detected outline</button>
           <button class="button button-secondary" id="use-full-frame" type="button">Use full frame</button>
           <button class="button button-primary" id="apply-crop" type="button">Apply crop</button>
         </div>
