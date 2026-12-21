@@ -3,14 +3,14 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="theme-color" content="#f5f5ed">
+    <meta name="theme-color" content="#f2f5fa">
     <title>NoteLens</title>
     <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
     <link rel="icon" type="image/png" sizes="192x192" href="/assets/icon-192.png">
     <link rel="apple-touch-icon" href="/assets/icon-192.png">
-    <link rel="stylesheet" href="/assets/scan.css">
+    <link rel="stylesheet" href="/assets/scan.css?v=18">
     <script src="/assets/pdf-selection.js" defer></script>
-    <script src="/assets/scan.js" defer></script>
+    <script src="/assets/scan.js?v=18" defer></script>
     <script src="/assets/batch-import.js" defer></script>
     <script src="/assets/camera.js" defer></script>
     <script src="/assets/install.js" defer></script>
@@ -23,10 +23,10 @@
           NoteLens
         </a>
         <nav class="site-nav" aria-label="Workspace">
-          <a href="#scan">Scan</a>
-          <a href="#library">Library</a>
-          <button class="button button-secondary" id="install-notelens" type="button" aria-label="Install NoteLens" hidden>Install</button>
+          <a href="#scan" aria-current="page"><span class="nav-icon nav-scan" aria-hidden="true"></span>Scan</a>
+          <a href="#library"><span class="nav-icon nav-library" aria-hidden="true"></span>Library</a>
         </nav>
+        <button class="button button-secondary" id="install-notelens" type="button" aria-label="Install NoteLens" hidden>Install</button>
       </div>
     </header>
 
@@ -34,118 +34,121 @@
       <p class="connection-status" id="connection-status" role="status" hidden>
         Offline. Connect to the NoteLens server to scan or open saved pages.
       </p>
-      <section id="scan" aria-labelledby="scan-title">
-        <h1 id="scan-title">Scan a notebook page</h1>
-        <form id="scan-form" class="scan-intake">
-          <div class="camera-intake">
-            <div class="page-guide" aria-hidden="true"><span></span></div>
-            <div>
-              <h2>Scan with your camera</h2>
-              <p>Keep all four corners in the frame.</p>
-              <button class="button" id="open-camera" type="button">Use camera</button>
-              <input id="native-camera" type="file" accept="image/*" capture="environment" hidden>
+      <div id="scan-workspace">
+        <section id="scan" aria-labelledby="scan-title">
+          <h1 id="scan-title" tabindex="-1">Scan a notebook page</h1>
+          <form id="scan-form" class="scan-intake">
+            <div class="camera-intake">
+              <div class="page-guide" aria-hidden="true"><span></span></div>
+              <div>
+                <h2>Scan with your camera</h2>
+                <p>Keep all four corners in the frame.</p>
+                <button class="button" id="open-camera" type="button">Use camera</button>
+                <input id="native-camera" type="file" accept="image/*" capture="environment" hidden>
+              </div>
+            </div>
+            <div class="upload-intake">
+              <input id="photo" name="photo" type="file"
+                accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif" hidden>
+              <div class="drop-zone" id="drop-zone">
+                <div class="file-info">
+                  <h2>Upload a photo</h2>
+                  <span id="filename">JPEG, PNG, HEIC or WebP</span>
+                  <span class="file-hint">Or drop a photo here</span>
+                </div>
+                <button class="button button-secondary" id="choose-photo" type="button">Choose photo</button>
+              </div>
+              <div class="intake-actions">
+                <button class="button button-secondary" id="open-import" type="button">Import multiple photos</button>
+                <button class="button button-primary" id="scan-photo" type="submit" disabled hidden>Scan photo</button>
+              </div>
+            </div>
+          </form>
+
+          <div class="review-workspace" id="scan-review" tabindex="-1">
+            <p class="status" id="status" role="status"></p>
+            <div class="comparison">
+              <section class="preview-card" id="cleaned-card" aria-labelledby="cleaned-title" hidden>
+                <header class="preview-header review-header">
+                  <h2 id="cleaned-title">Cleaned scan</h2>
+                  <div class="scan-actions review-actions">
+                    <button class="button button-secondary" id="adjust-crop" type="button" hidden>Adjust crop</button>
+                    <button class="button button-secondary" id="read-text" type="button" hidden>Read text</button>
+                    <a class="button button-primary" id="save-shortcut" href="#save-page" hidden>Save to library</a>
+                  </div>
+                </header>
+                <div class="preview">
+                  <img id="cleaned" alt="Cleaned notebook scan" hidden>
+                </div>
+                <div class="scan-actions preview-tools">
+                  <button class="read-text" id="restore-full-frame" type="button" hidden>Restore full photo</button>
+                  <button class="read-text" id="rotate-scan" type="button" hidden>Rotate right</button>
+                  <a class="download" id="download" download hidden>Download PNG</a>
+                </div>
+              </section>
+              <details class="preview-card" id="original-card" hidden>
+                <summary class="preview-header disclosure-heading">Original photo</summary>
+                <div class="preview">
+                  <img id="original" alt="Original notebook photo" hidden>
+                  <p id="original-placeholder"></p>
+                </div>
+              </details>
             </div>
           </div>
-          <div class="upload-intake">
-            <input id="photo" name="photo" type="file"
-              accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif" hidden>
-            <div class="drop-zone" id="drop-zone">
-              <div class="file-info">
-                <h2>Upload a photo</h2>
-                <span id="filename">JPEG, PNG, HEIC or WebP</span>
-                <span class="file-hint">Or drop a photo here</span>
+        </section>
+
+        <section class="preview-card transcript" id="transcript" aria-labelledby="transcript-title" hidden>
+          <header class="preview-header">
+            <h2 id="transcript-title">Page text</h2>
+            <button class="button button-secondary" id="download-text" type="button" hidden>
+              Download TXT
+            </button>
+          </header>
+          <div class="transcript-body">
+            <p class="status" id="ocr-status" role="status"></p>
+            <textarea id="transcript-input" aria-labelledby="transcript-title"
+              rows="8" spellcheck="false" hidden></textarea>
+            <div class="original-reading">
+              <div class="scan-actions">
+                <button class="button button-secondary" id="read-uncleaned-crop" type="button" hidden>Read crop without cleanup</button>
+                <button class="button button-secondary" id="read-original" type="button">Read original photo</button>
               </div>
-              <button class="button button-secondary" id="choose-photo" type="button">Choose photo</button>
+              <p class="status" id="original-ocr-status" role="status"></p>
+              <div id="original-reading" hidden>
+                <label for="original-reading-text" id="original-reading-label">Text from original photo</label>
+                <textarea id="original-reading-text" rows="6" readonly></textarea>
+                <button class="button button-secondary" id="use-original-reading" type="button">Replace transcript</button>
+              </div>
             </div>
-            <div class="intake-actions">
-              <button class="button button-secondary" id="open-import" type="button">Import multiple photos</button>
-              <button class="button button-primary" id="scan-photo" type="submit" disabled hidden>Scan photo</button>
+          </div>
+        </section>
+
+        <form class="preview-card save-card" id="save-page" aria-labelledby="save-title" tabindex="-1" hidden>
+          <h2 id="save-title" class="preview-header">Page details</h2>
+          <div class="transcript-body">
+            <div class="save-fields">
+              <label for="page-title">Page title
+                <input id="page-title" name="title" maxlength="160" required>
+              </label>
+              <label for="page-subject">Subject
+                <input id="page-subject" name="subject" list="subject-options" maxlength="100" placeholder="Optional">
+              </label>
+              <label for="page-tags">Tags
+                <input id="page-tags" name="tags" maxlength="400" placeholder="Separate tags with commas">
+              </label>
+            </div>
+            <div class="save-actions">
+              <button class="button button-primary" type="submit">Save to library</button>
+              <p class="status" id="save-status" role="status"></p>
+              <a class="download" id="view-library" href="#library" hidden>View library</a>
             </div>
           </div>
         </form>
-
-        <div class="review-workspace" id="scan-review" tabindex="-1">
-          <p class="status" id="status" role="status"></p>
-          <div class="comparison">
-            <section class="preview-card" id="cleaned-card" aria-labelledby="cleaned-title" hidden>
-              <header class="preview-header review-header">
-                <h2 id="cleaned-title">Cleaned scan</h2>
-                <div class="scan-actions review-actions">
-                  <button class="button button-secondary" id="adjust-crop" type="button" hidden>Adjust crop</button>
-                  <button class="button button-secondary" id="read-text" type="button" hidden>Read text</button>
-                  <a class="button button-primary" id="save-shortcut" href="#save-page" hidden>Save to library</a>
-                </div>
-              </header>
-              <div class="preview">
-                <img id="cleaned" alt="Cleaned notebook scan" hidden>
-              </div>
-              <div class="scan-actions preview-tools">
-                <button class="read-text" id="restore-full-frame" type="button" hidden>Restore full photo</button>
-                <button class="read-text" id="rotate-scan" type="button" hidden>Rotate right</button>
-                <a class="download" id="download" download hidden>Download PNG</a>
-              </div>
-            </section>
-            <details class="preview-card" id="original-card" hidden>
-              <summary class="preview-header disclosure-heading">Original photo</summary>
-              <div class="preview">
-                <img id="original" alt="Original notebook photo" hidden>
-                <p id="original-placeholder"></p>
-              </div>
-            </details>
-          </div>
-        </div>
-      </section>
-
-      <section class="preview-card transcript" id="transcript" aria-labelledby="transcript-title" hidden>
-        <header class="preview-header">
-          <h2 id="transcript-title">Page text</h2>
-          <button class="button button-secondary" id="download-text" type="button" hidden>
-            Download TXT
-          </button>
-        </header>
-        <div class="transcript-body">
-          <p class="status" id="ocr-status" role="status"></p>
-          <textarea id="transcript-input" aria-labelledby="transcript-title"
-            rows="8" spellcheck="false" hidden></textarea>
-          <div class="original-reading">
-            <div class="scan-actions">
-              <button class="button button-secondary" id="read-uncleaned-crop" type="button" hidden>Read crop without cleanup</button>
-              <button class="button button-secondary" id="read-original" type="button">Read original photo</button>
-            </div>
-            <p class="status" id="original-ocr-status" role="status"></p>
-            <div id="original-reading" hidden>
-              <label for="original-reading-text" id="original-reading-label">Text from original photo</label>
-              <textarea id="original-reading-text" rows="6" readonly></textarea>
-              <button class="button button-secondary" id="use-original-reading" type="button">Replace transcript</button>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <form class="preview-card save-card" id="save-page" aria-labelledby="save-title" tabindex="-1" hidden>
-        <h2 id="save-title" class="preview-header">Page details</h2>
-        <div class="transcript-body">
-          <div class="save-fields">
-            <label for="page-title">Page title
-              <input id="page-title" name="title" maxlength="160" required>
-            </label>
-            <label for="page-subject">Subject
-              <input id="page-subject" name="subject" list="subject-options" maxlength="100" placeholder="Optional">
-            </label>
-            <label for="page-tags">Tags
-              <input id="page-tags" name="tags" maxlength="400" placeholder="Separate tags with commas">
-            </label>
-          </div>
-          <div class="save-actions">
-            <button class="button button-primary" type="submit">Save to library</button>
-            <p class="status" id="save-status" role="status"></p>
-          </div>
-        </div>
-      </form>
+      </div>
 
       <section class="library-section" id="library" aria-labelledby="library-title">
         <header class="library-heading">
-          <h2 id="library-title">Library</h2>
+          <h2 id="library-title" tabindex="-1">Library</h2>
         </header>
         <div class="preview-card transcript-body">
           <form class="library-controls" id="search-library" role="search">

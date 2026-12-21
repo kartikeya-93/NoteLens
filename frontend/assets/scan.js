@@ -1,3 +1,6 @@
+const scanWorkspace = document.querySelector("#scan-workspace");
+const libraryWorkspace = document.querySelector("#library");
+const workspaceLinks = [...document.querySelectorAll(".site-nav a")];
 const form = document.querySelector("#scan-form");
 const photoInput = document.querySelector("#photo");
 const chooseButton = document.querySelector("#choose-photo");
@@ -30,6 +33,7 @@ const pageTitle = document.querySelector("#page-title");
 const pageSubject = document.querySelector("#page-subject");
 const pageTags = document.querySelector("#page-tags");
 const saveStatus = document.querySelector("#save-status");
+const viewLibrary = document.querySelector("#view-library");
 const searchLibrary = document.querySelector("#search-library");
 const libraryQuery = document.querySelector("#library-query");
 const libraryMode = document.querySelector("#library-mode");
@@ -73,6 +77,30 @@ let suggestedCorners = null;
 let cropPoints = [];
 let manualCorners = null;
 let rotation = 0;
+
+function showWorkspace(event) {
+  const libraryOpen = window.location.hash === "#library";
+  const changed = scanWorkspace.hidden !== libraryOpen;
+  scanWorkspace.hidden = libraryOpen;
+  libraryWorkspace.hidden = !libraryOpen;
+  for (const link of workspaceLinks) {
+    if (link.hash === (libraryOpen ? "#library" : "#scan")) link.setAttribute("aria-current", "page");
+    else link.removeAttribute("aria-current");
+  }
+  if (event && changed) {
+    const workspace = libraryOpen ? libraryWorkspace : scanWorkspace;
+    if (window.location.hash === "#save-page" && !savePage.hidden) {
+      savePage.focus();
+      savePage.scrollIntoView({ block: "start" });
+      return;
+    }
+    workspace.querySelector("h1, h2").focus({ preventScroll: true });
+    window.scrollTo(0, 0);
+  }
+}
+
+window.addEventListener("hashchange", showWorkspace);
+showWorkspace();
 
 function showStatus(element, message, isError = false) {
   element.textContent = message;
@@ -121,6 +149,7 @@ function clearScan() {
   pageId = null;
   savePage.hidden = true;
   saveShortcut.hidden = true;
+  viewLibrary.hidden = true;
   pageSubject.value = "";
   pageTags.value = "";
   savePage.querySelector("button").disabled = false;
@@ -307,7 +336,7 @@ form.addEventListener("submit", async (event) => {
     else if (scanCorners) showStatus(status, "Page cropped and straightened.");
     else showStatus(status, "Full photo kept. Use Adjust crop, or retake the photo with all four page corners visible.");
     originalCard.open = window.matchMedia("(min-width: 48rem)").matches;
-    scanReview.focus();
+    if (!scanWorkspace.hidden) scanReview.focus();
   } catch (error) {
     if (activeScan === controller) showStatus(status, error.message, true);
   } finally {
@@ -556,7 +585,10 @@ function removePageButton(page) {
     try {
       const response = await fetch(`/pages/${page.id}`, { method: "DELETE" });
       if (!response.ok) throw new Error("The saved page could not be removed.");
-      if (pageId === page.id) showStatus(saveStatus, "Removed from library.");
+      if (pageId === page.id) {
+        viewLibrary.hidden = true;
+        showStatus(saveStatus, "Removed from library.");
+      }
       forgetPdfPage(page.id);
       await refreshLibrary();
     } catch (error) {
@@ -687,6 +719,7 @@ savePage.addEventListener("submit", async (event) => {
     if (id === pageId) {
       if (saved) reopenedPage.updated_at = saved.updated_at;
       showStatus(saveStatus, "Saved to library.");
+      viewLibrary.hidden = false;
     }
     await refreshLibrary();
   } catch (error) {

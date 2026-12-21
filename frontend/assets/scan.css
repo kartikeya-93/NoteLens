@@ -2,14 +2,14 @@
 :root {
   color-scheme: light;
   font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  color: #192e25;
-  background: #f5f5ed;
-  --accent: #285d43;
-  --accent-dark: #1b4533;
-  --surface: #fffefa;
-  --border: #d7ded2;
-  --muted: #56675e;
-  --soft: #edf2e8;
+  color: #17243a;
+  background: #f2f5fa;
+  --accent: #2458b3;
+  --accent-dark: #173e82;
+  --surface: #fff;
+  --border: #d8dfed;
+  --muted: #505e74;
+  --soft: #edf2fc;
   --surface-radius: 1rem;
 }
 
@@ -37,7 +37,7 @@ textarea {
 }
 
 :focus-visible {
-  outline: 3px solid #397753;
+  outline: 3px solid #306ac8;
   outline-offset: 3px;
 }
 
@@ -67,9 +67,14 @@ textarea {
   gap: 0.45rem;
 }
 
+.site-nav {
+  margin-inline-start: auto;
+}
+
 .site-nav a {
   display: flex;
   align-items: center;
+  gap: 0.45rem;
   min-height: 2.75rem;
   padding-inline: clamp(0.4rem, 2vw, 0.9rem);
   border-radius: 0.55rem;
@@ -80,8 +85,35 @@ textarea {
 }
 
 .site-nav a:hover,
-.site-nav a:focus-visible {
+.site-nav a:focus-visible,
+.site-nav a[aria-current="page"] {
   background: var(--soft);
+}
+
+.nav-icon {
+  position: relative;
+  display: inline-block;
+  width: 1.125rem;
+  height: 1.125rem;
+}
+
+.nav-scan {
+  border: 2px dashed currentColor;
+  border-radius: 0.25rem;
+}
+
+.nav-scan::before {
+  position: absolute;
+  top: 50%;
+  inset-inline: 2px;
+  border-top: 2px solid currentColor;
+  content: "";
+}
+
+.nav-library {
+  border: 2px solid currentColor;
+  border-radius: 0.18rem;
+  background: linear-gradient(currentColor, currentColor) left 3px center / 2px 100% no-repeat;
 }
 
 .brand {
@@ -122,11 +154,15 @@ textarea {
 h1,
 .library-heading h2 {
   margin: 0 0 1.05rem;
-  font-family: Georgia, "Times New Roman", serif;
-  font-size: clamp(2.2rem, 5vw, 3.8rem);
-  font-weight: 500;
-  letter-spacing: -0.045em;
+  font-size: clamp(2.05rem, 5vw, 3.5rem);
+  font-weight: 780;
+  letter-spacing: -0.06em;
   line-height: 1.06;
+}
+
+h1:focus,
+.library-heading h2:focus {
+  outline: none;
 }
 
 h2 {
@@ -166,7 +202,7 @@ h2 {
 }
 
 .button-secondary:hover:enabled {
-  background: #e3ebde;
+  background: #e0e9fb;
 }
 
 .button-primary {
@@ -179,7 +215,7 @@ h2 {
 }
 
 .button:disabled {
-  background: #e7eae5;
+  background: #e6ebf3;
   color: var(--muted);
   cursor: default;
 }
@@ -191,7 +227,7 @@ h2 {
   border: 1px solid var(--border);
   border-radius: var(--surface-radius);
   background: var(--surface);
-  box-shadow: 0 4px 18px #263b2810;
+  box-shadow: 0 4px 18px #13294a12;
 }
 
 .camera-intake {
@@ -199,8 +235,8 @@ h2 {
   align-items: center;
   gap: clamp(0.95rem, 2.5vw, 2rem);
   padding: clamp(1.15rem, 3vw, 2rem);
-  background: #204636;
-  color: #f8f8ed;
+  background: linear-gradient(135deg, #172a53, #223e78);
+  color: #fff;
 }
 
 .camera-intake h2 {
@@ -209,41 +245,41 @@ h2 {
 
 .camera-intake p {
   margin: 0.3rem 0 0.85rem;
-  color: #d3e4d4;
+  color: #d8e6ff;
   font-size: 0.875rem;
 }
 
 .camera-intake .button {
-  background: #eaf0dc;
-  color: #1c4130;
+  background: #dae8ff;
+  color: #17346b;
 }
 
 .camera-intake .button:hover {
-  background: #fffef2;
+  background: #fff;
 }
 
 .camera-intake .button:focus-visible {
-  outline-color: #dcf4bd;
+  outline-color: #d4e5ff;
 }
 
 .page-guide {
   display: grid;
   flex: 0 0 auto;
-  width: clamp(3.4rem, 10vw, 7.25rem);
+  width: clamp(4.6rem, 11vw, 7.25rem);
   aspect-ratio: 0.82;
   place-items: center;
-  border: 1px dashed #b2cbae;
+  border: 1px dashed #a7c7ff;
   border-radius: 0.5rem;
 }
 
 .page-guide span {
   width: 62%;
   height: 68%;
-  border: 1px solid #e2ebd7;
+  border: 1px solid #dce8ff;
   border-radius: 0.2rem;
-  background: repeating-linear-gradient(to bottom, #839d85 0 1px, transparent 1px 0.5rem)
-    center / 64% 54% no-repeat #f0f0dc;
-  box-shadow: 0 4px 10px #122f2770;
+  background: repeating-linear-gradient(to bottom, #7994c5 0 1px, transparent 1px 0.5rem)
+    center / 64% 54% no-repeat #f4f8ff;
+  box-shadow: 0 4px 10px #101b4070;
   transform: rotate(-9deg);
 }
 
@@ -261,14 +297,14 @@ h2 {
   gap: 0.55rem 0.85rem;
   min-width: 0;
   padding: 0.85rem;
-  border: 1px dashed #9cac9b;
+  border: 1px dashed #9baecd;
   border-radius: 0.7rem;
-  background: #f6f8f1;
+  background: #f6f8fd;
 }
 
 .drop-zone.dragging {
   border-color: var(--accent);
-  background: #e2efdf;
+  background: #e2edff;
 }
 
 .file-info {
@@ -453,7 +489,7 @@ summary.disclosure-heading:focus-visible {
   place-items: center;
   height: clamp(14rem, 48vh, 30rem);
   padding: 0.7rem;
-  background: #e9ede5;
+  background: #e9eef7;
 }
 
 .preview > img {
@@ -482,17 +518,43 @@ summary.disclosure-heading:focus-visible {
   }
 }
 
+@media (max-width: 47.99rem) {
+  html {
+    scroll-padding-bottom: 5rem;
+  }
+
+  .workspace {
+    padding-bottom: calc(5.75rem + env(safe-area-inset-bottom, 0px));
+  }
+
+  .site-nav {
+    position: fixed;
+    inset: auto 0 0;
+    justify-content: center;
+    gap: 0.4rem;
+    padding: 0.4rem 1rem calc(0.4rem + env(safe-area-inset-bottom, 0px));
+    border-top: 1px solid var(--border);
+    background: var(--surface);
+  }
+
+  .site-nav a {
+    flex: 1 1 0;
+    flex-direction: column;
+    justify-content: center;
+    gap: 0.2rem;
+    max-width: 16rem;
+    min-height: 3rem;
+    font-size: 0.8rem;
+  }
+}
+
 .transcript,
 .save-card {
   margin-top: 0.9rem;
 }
 
-.library-section {
-  margin-top: clamp(2.1rem, 5vw, 3.4rem);
-}
-
 .library-heading h2 {
-  font-size: clamp(2rem, 4vw, 2.8rem);
+  font-size: clamp(2.05rem, 5vw, 3.5rem);
 }
 
 .transcript-body {
@@ -521,7 +583,7 @@ summary.disclosure-heading:focus-visible {
   min-width: 0;
   min-height: 2.75rem;
   padding: 0.58rem 0.7rem;
-  border: 1px solid #a9b8ac;
+  border: 1px solid #a5b3cc;
   border-radius: 0.55rem;
   background: #fff;
   color: inherit;
@@ -818,7 +880,7 @@ summary.disclosure-heading:focus-visible {
 
 #crop-dialog::backdrop,
 .workspace-dialog::backdrop {
-  background: #172a23aa;
+  background: #17243aaa;
 }
 
 #crop-dialog > p,
@@ -842,7 +904,7 @@ summary.disclosure-heading:focus-visible {
   position: absolute;
   inset: 0;
   pointer-events: none;
-  background: #10aa7940;
+  background: #2779dc40;
 }
 
 .crop-handle {
