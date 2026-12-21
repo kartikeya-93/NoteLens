@@ -221,24 +221,34 @@ To set up semantic search in the container, run
 
 ### Use NoteLens without the Mac running
 
-Run the Docker image on an always-on server with an HTTPS URL. Set
-`NOTELENS_ACCESS_PASSWORD` to a strong, unique ASCII password in the server's
-secret settings. The sign-in username is `notelens`. Keep the password in the
-hosting account or local `.env` file. The public health check is `/healthz`.
+Run NoteLens on a cloud server with Docker Engine and the Compose plugin.
+Point a public DNS hostname to the server's public IP and allow inbound TCP
+ports 80 and 443 in the cloud network and the server firewall. The hosted
+Compose file runs Caddy, which gets and renews the HTTPS certificate.
+
+Create an `.env` file in the server's NoteLens checkout. Set
+`NOTELENS_DOMAIN` to the hostname without a scheme or path and
+`NOTELENS_ACCESS_PASSWORD` to a strong, unique ASCII password. The sign-in
+username is `notelens`.
+
+```bash
+sudo docker compose -f compose.yaml -f compose.hosted.yaml up -d --build
+```
 
 On a Linux host that uses systemd, enable Docker at boot with
-`sudo systemctl enable --now docker` and start NoteLens with
-`docker compose up -d --build`. Compose restarts the app if it exits and
-starts it again when Docker restarts, unless you stopped the container
-manually. Enable the HTTPS reverse proxy at boot too. Set an external
-uptime monitor to alert you if the public `/healthz` endpoint stops responding.
+`sudo systemctl enable --now docker`. Docker restarts NoteLens and Caddy if
+they exit and starts them again when Docker restarts, unless you stopped the
+containers manually. Set an external uptime monitor to alert you if
+`https://YOUR_HOSTNAME/healthz` stops responding.
 
-Mount persistent storage at `/app/results` so the library survives restarts.
-The container listens on `PORT`, which defaults to `8000`. An empty deployment
-starts with a fresh library. To transfer a library, download its SQLite backup
-and place the copy at `/app/results/library.sqlite3` before starting the server.
-The Docker image reads handwriting locally with Tesseract. For meaning search,
-run `python -m ml.download_search_model` once with the persistent disk attached.
+Compose keeps the library in a named volume mounted at `/app/results`, so it
+survives container restarts. For other deployment methods, mount persistent
+storage at that path. The container listens on `PORT`, which defaults to
+`8000`. An empty deployment starts with a fresh library. To transfer a library,
+download its SQLite backup and place the copy at
+`/app/results/library.sqlite3` before starting the app. The Docker image reads
+handwriting with Tesseract. For meaning search, run
+`python -m ml.download_search_model` once with the persistent disk attached.
 
 Open the hosted HTTPS URL in Chrome on Android and sign in. Use Chrome's
 **Install** option to put NoteLens on the home screen.

@@ -1,0 +1,3 @@
+{$NOTELENS_DOMAIN} {
+	reverse_proxy notelens:8000
+}
