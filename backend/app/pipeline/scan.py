@@ -1,6 +1,6 @@
 """The OpenCV baseline for scanning a single notebook page."""
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 
 import cv2
@@ -9,6 +9,7 @@ from numpy.typing import ArrayLike, NDArray
 
 
 LARGE_PAGE_FRACTION = 0.20
+PageEstimator = Callable[[NDArray[np.uint8]], list[NDArray[np.float32]]]
 
 
 @dataclass(frozen=True)
@@ -18,7 +19,9 @@ class ScanResult:
     suggested_corners: NDArray[np.float32] | None = None
 
 
-def scan_page(photo: NDArray[np.uint8], *, corners: ArrayLike | None = None) -> ScanResult:
+def scan_page(
+    photo: NDArray[np.uint8], *, corners: ArrayLike | None = None, estimate_page: PageEstimator | None = None,
+) -> ScanResult:
     """Clean a BGR photo using supplied corners or automatic page detection."""
     if photo.dtype != np.uint8 or photo.ndim != 3 or photo.shape[2] != 3:
         raise ValueError("Expected an 8-bit BGR photo.")
@@ -28,11 +31,12 @@ def scan_page(photo: NDArray[np.uint8], *, corners: ArrayLike | None = None) -> 
     gray = cv2.cvtColor(photo, cv2.COLOR_BGR2GRAY)
     suggested_corners = None
     if corners is None:
-        page_corners, suggested_corners = choose_page_crop(gray, bgr=photo)
+        page_corners, suggested_corners = choose_page_crop(gray, bgr=photo, estimate_page=estimate_page)
     else:
         page_corners = validate_corners(corners, gray.shape)
-    page = gray if page_corners is None else straighten(gray, page_corners)
-    return ScanResult(clean=clean_page(page), corners=page_corners, suggested_corners=suggested_corners)
+    page = photo if page_corners is None else straighten(photo, page_corners)
+    page_gray = gray if page_corners is None else straighten(gray, page_corners)
+    return ScanResult(clean=clean_page(page_gray, color=page), corners=page_corners, suggested_corners=suggested_corners)
 
 
 def validate_corners(corners: ArrayLike, shape: tuple[int, int]) -> NDArray[np.float32]:
@@ -63,7 +67,7 @@ def detect_page(
 
 
 def choose_page_crop(
-    gray: NDArray[np.uint8], *, bgr: NDArray[np.uint8] | None = None
+    gray: NDArray[np.uint8], *, bgr: NDArray[np.uint8] | None = None, estimate_page: PageEstimator | None = None,
 ) -> tuple[NDArray[np.float32] | None, NDArray[np.float32] | None]:
     """Return an accepted crop or a candidate to review, in original photo coordinates."""
     height, width = gray.shape
@@ -101,10 +105,52 @@ def choose_page_crop(
     if bound_page is not None and (not safe_outline or completes_outline(best, bound_page)):
         best = bound_page
         safe_outline = not crop_excludes_ink(preview, best)
+    if not safe_outline and estimate_page is not None and bgr is not None:
+        color = cv2.resize(bgr, preview.shape[::-1], interpolation=cv2.INTER_AREA)
+        estimated, confirmed = choose_estimated_page(preview, estimate_page(color))
+        if estimated is not None:
+            best = estimated
+            safe_outline = confirmed and not crop_excludes_ink(preview, best)
     if best is None:
         return None, None
     original_points = best * original_scale
     return (original_points, None) if safe_outline else (None, original_points)
+
+
+def choose_estimated_page(
+    preview: NDArray[np.uint8], estimates: list[NDArray[np.float32]],
+) -> tuple[NDArray[np.float32] | None, bool]:
+    """Confirm the same page in two views and check that its edges exist in the photo."""
+    frame = np.float32(preview.shape[::-1])
+    short_edge = min(preview.shape)
+    candidates = []
+    for raw in estimates:
+        if raw.shape != (4, 2) or not np.isfinite(raw).all() or np.any(raw < 2) or np.any(raw >= frame - 2):
+            continue
+        points = order_corners(raw)
+        area = cv2.contourArea(points)
+        if not cv2.isContourConvex(points) or area < 0.16 * preview.size:
+            continue
+        contrasts = paper_edge_contrasts(preview, points, max(6, round(short_edge * 0.02)))
+        edges = sum(contrast >= 12 for contrast in contrasts)
+        if edges:
+            candidates.append((points, area, edges))
+    if not candidates:
+        return None, False
+
+    ranked = []
+    for points, area, edges in candidates:
+        matching = 0
+        supported = 0
+        for other, other_area, other_edges in candidates:
+            shared, _ = cv2.intersectConvexConvex(points, other)
+            if shared >= 0.88 * (area + other_area - shared):
+                matching += 1
+                supported += other_edges >= 3
+        ranked.append((matching, edges, area, supported, points))
+    matches, _, _, supported, points = max(ranked, key=lambda entry: entry[:3])
+    # Competing page rectangles in a spread should be reviewed by the reader.
+    return points, matches == len(candidates) and supported >= 2
 
 
 def completes_outline(outline: NDArray[np.float32], bound_page: NDArray[np.float32]) -> bool:
@@ -579,7 +625,7 @@ def straighten(gray: NDArray[np.uint8], corners: NDArray[np.float32]) -> NDArray
     )
 
 
-def clean_page(gray: NDArray[np.uint8]) -> NDArray[np.uint8]:
+def clean_page(gray: NDArray[np.uint8], *, color: NDArray[np.uint8] | None = None) -> NDArray[np.uint8]:
     # Closing fills narrow ink strokes so the background can be estimated separately.
     height, width = gray.shape
     scale = min(1.0, 800 / max(gray.shape))
@@ -593,9 +639,28 @@ def clean_page(gray: NDArray[np.uint8]) -> NDArray[np.uint8]:
     background = cv2.GaussianBlur(background, (size, size), 0)
     background = cv2.resize(background, (width, height), interpolation=cv2.INTER_LINEAR)
     normalized = cv2.divide(gray, np.maximum(background, 1), scale=255)
+    if color is not None:
+        normalized = strengthen_colored_ink(normalized, color, preview.shape[::-1], kernel, size)
 
     # Put near-white paper and faint ruling at white, then sharpen the remaining ink.
     contrast = np.clip((normalized.astype(np.float32) - 24) * (255 / 214), 0, 255)
     ink = contrast.astype(np.uint8)
     softened = cv2.GaussianBlur(ink, (3, 3), 0)
     return cv2.addWeighted(ink, 1.25, softened, -0.25, 0)
+
+
+def strengthen_colored_ink(
+    normalized: NDArray[np.uint8], color: NDArray[np.uint8], preview_size: tuple[int, int],
+    kernel: NDArray[np.uint8], size: int,
+) -> NDArray[np.uint8]:
+    """Retain pen strokes that are faint in luminance but dark in a color channel."""
+    preview = cv2.resize(color, preview_size, interpolation=cv2.INTER_AREA)
+    paper = cv2.morphologyEx(preview, cv2.MORPH_CLOSE, kernel)
+    paper = cv2.GaussianBlur(paper, (size, size), 0)
+    darkest = np.full_like(normalized, 255)
+    for channel, estimate in zip(cv2.split(color), cv2.split(paper), strict=True):
+        background = cv2.resize(estimate, normalized.shape[::-1], interpolation=cv2.INTER_LINEAR)
+        ratio = cv2.divide(channel, np.maximum(background, 1), scale=255)
+        cv2.min(darkest, ratio, dst=darkest)
+    extra_ink = cv2.subtract(cv2.subtract(normalized, darkest), 4)
+    return cv2.subtract(normalized, cv2.convertScaleAbs(extra_ink, alpha=1.25))

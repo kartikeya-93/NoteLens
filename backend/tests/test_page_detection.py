@@ -3,7 +3,7 @@ import unittest
 import cv2
 import numpy as np
 
-from backend.app.pipeline.scan import detect_page, find_page_by_binding, scan_page
+from backend.app.pipeline.scan import choose_estimated_page, clean_page, detect_page, find_page_by_binding, scan_page
 
 
 def low_contrast_photo(corners: list[list[int]]) -> np.ndarray:
@@ -52,6 +52,34 @@ def open_notebook_photo(facing_margin: int = 0) -> tuple[np.ndarray, np.ndarray]
 
 
 class PageDetectionTests(unittest.TestCase):
+    def test_estimated_page_needs_agreement_for_automatic_cropping(self):
+        preview = np.full((480, 600), 60, dtype=np.uint8)
+        corners = np.array([[93, 70], [499, 75], [494, 407], [101, 404]], dtype=np.float32)
+        cv2.fillConvexPoly(preview, corners.astype(np.int32), 205)
+
+        suggested, confirmed = choose_estimated_page(preview, [corners])
+        np.testing.assert_array_equal(suggested, corners)
+        self.assertFalse(confirmed)
+
+        accepted, confirmed = choose_estimated_page(preview, [corners, corners + 2])
+        self.assertIsNotNone(accepted)
+        self.assertTrue(confirmed)
+
+        border = corners.copy()
+        border[0, 0] = 0
+        self.assertEqual(choose_estimated_page(preview, [border]), (None, False))
+
+    def test_cleanup_keeps_faint_blue_pen_without_darkening_the_paper(self):
+        photo = np.full((400, 460, 3), (215, 225, 232), dtype=np.uint8)
+        cv2.putText(photo, "Blue pen", (100, 160), cv2.FONT_HERSHEY_SIMPLEX, 1.1, (213, 214, 196), 2)
+        gray = cv2.cvtColor(photo, cv2.COLOR_BGR2GRAY)
+        foreground = np.any(photo != photo[0, 0], axis=2)
+
+        cleaned = clean_page(gray, color=photo)
+
+        self.assertLess(np.median(cleaned[foreground]), np.median(clean_page(gray)[foreground]) - 15)
+        self.assertEqual(int(cleaned[30, 30]), 255)
+
     def test_preserves_writing_on_the_shadowed_half_of_a_page(self):
         photo = np.full((720, 1000, 3), 62, dtype=np.uint8)
         cv2.rectangle(photo, (75, 55), (999, 675), (157, 157, 157), -1)

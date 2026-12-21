@@ -10,6 +10,10 @@ import sys
 from threading import Lock
 from tempfile import TemporaryDirectory
 
+import cv2
+import numpy as np
+from numpy.typing import NDArray
+
 from backend.app.pipeline.images import load_photo
 
 
@@ -173,6 +177,41 @@ class VisionOCR:
         return layout_reading_order(orient_text_fragments(selected))
 
     def recognize_fragments(self, *images: Path) -> list[list[dict]]:
+        return self.run_vision(*images, timeout=60 * len(images))
+
+    def estimate_page_corners(self, preview: NDArray[np.uint8]) -> list[NDArray[np.float32]]:
+        """Find document outlines that fit inside the photo or an overlapping view."""
+        height, width = preview.shape[:2]
+        views = (
+            (0, 0, width, height),
+            (0, round(0.08 * height), width, height),
+            (0, 0, round(0.90 * width), height),
+            (round(0.10 * width), 0, width, height),
+        )
+        try:
+            with TemporaryDirectory(prefix="notelens-detect-") as folder:
+                photos = []
+                for index, (x0, y0, x1, y1) in enumerate(views):
+                    path = Path(folder) / f"view-{index}.png"
+                    if not cv2.imwrite(str(path), preview[y0:y1, x0:x1]):
+                        return []
+                    photos.append(path)
+                results = self.run_vision("--document-corners", *photos, timeout=15)
+        except (OSError, RuntimeError, ValueError, subprocess.SubprocessError, cv2.error):
+            return []
+
+        candidates = []
+        for estimate, (x0, y0, x1, y1) in zip(results, views):
+            if estimate is None:
+                continue
+            points = np.asarray(estimate, dtype=np.float32)
+            # A view may cut off a page when the opposite half of a spread is removed.
+            if np.any(points <= 0.018) or np.any(points >= 0.982):
+                continue
+            candidates.append(points * np.float32([x1 - x0 - 1, y1 - y0 - 1]) + np.float32([x0, y0]))
+        return candidates
+
+    def run_vision(self, *arguments: str | Path, timeout: int) -> list:
         if sys.platform != "darwin":
             raise RuntimeError("Apple Vision OCR requires macOS.")
 
@@ -186,8 +225,7 @@ class VisionOCR:
                 staged.replace(self.binary)
 
         result = subprocess.run(
-            [self.binary, *images], capture_output=True, text=True, check=True,
-            timeout=60 * len(images),
+            [self.binary, *arguments], capture_output=True, text=True, check=True, timeout=timeout,
         )
         return json.loads(result.stdout)
 

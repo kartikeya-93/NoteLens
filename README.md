@@ -125,6 +125,11 @@ keys, then click **Apply crop**. After a crop, choose **Restore full photo** fro
 the preview to restore the entire photo while keeping cleanup and rotation.
 When NoteLens keeps the full frame because an outline could cut off writing,
 choose **Review crop** to start from the detected corners and adjust them.
+With Apple Vision enabled on the Mac, NoteLens can suggest an outline when
+OpenCV cannot confirm the edges. It applies that crop automatically only when
+multiple views agree and the crop passes the writing check. Scan cleanup uses
+the photo's color channels to retain faint blue and other colored pen strokes
+in the grayscale output.
 For formats the browser can't preview,
 such as HEIC on some browsers, NoteLens generates a preview locally on the server.
 Transcript edits stay in place. Save again to update an existing library entry.

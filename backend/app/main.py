@@ -23,7 +23,7 @@ from starlette.background import BackgroundTask
 from backend.app.pipeline.images import load_photo, rotate_clockwise
 from backend.app.pipeline.scan import clean_page, scan_page, straighten, validate_corners
 from backend.app.services.library import Library
-from backend.app.services.ocr import create_ocr
+from backend.app.services.ocr import VisionOCR, create_ocr
 from backend.app.services.pdf import export_scans
 from backend.app.services.semantic import search_model
 
@@ -151,6 +151,7 @@ def photo_preview(photo: UploadFile) -> Response:
     responses={200: {"content": {"image/png": {}}, "description": "Cleaned page"}},
 )
 def create_scan(
+    request: Request,
     photo: Annotated[UploadFile, File(description="JPEG, PNG, HEIC, or WebP")],
     corners: Annotated[str | None, Form(max_length=320, description="Four normalized corner pairs in clockwise order")] = None,
     rotation: Annotated[int, Form(ge=0, le=270, multiple_of=90)] = 0,
@@ -161,7 +162,9 @@ def create_scan(
     frame = np.array([max(1, rgb.width - 1), max(1, rgb.height - 1)])
     try:
         points = None if corners is None else photo_corners(corners, rgb)
-        result = scan_page(cv2.cvtColor(np.asarray(rgb), cv2.COLOR_RGB2BGR), corners=points)
+        reader = request.app.state.ocr
+        estimate_page = reader.estimate_page_corners if isinstance(reader, VisionOCR) else None
+        result = scan_page(cv2.cvtColor(np.asarray(rgb), cv2.COLOR_RGB2BGR), corners=points, estimate_page=estimate_page)
     except (ValueError, TypeError, OverflowError) as error:
         raise HTTPException(422, str(error)) from error
 
@@ -197,11 +200,15 @@ def read_scan(
             if photo is not None:
                 image = decode_upload(photo)
                 gray = None
+                color = None
                 if compare or corners is not None:
-                    gray = cv2.cvtColor(np.asarray(image), cv2.COLOR_RGB2GRAY)
+                    color = np.asarray(image)
+                    gray = cv2.cvtColor(color, cv2.COLOR_RGB2GRAY)
                 if corners is not None:
                     try:
                         points = validate_corners(photo_corners(corners, image), gray.shape)
+                        if compare:
+                            color = straighten(color, points)
                         gray = straighten(gray, points)
                         image = Image.fromarray(gray)
                     except (ValueError, TypeError, OverflowError) as error:
@@ -209,7 +216,7 @@ def read_scan(
                 rotate_clockwise(image, rotation).save(path, format="PNG")
                 if compare:
                     cleaned = path.with_name("cleaned.png")
-                    rotate_clockwise(Image.fromarray(clean_page(gray)), rotation).save(cleaned, format="PNG")
+                    rotate_clockwise(Image.fromarray(clean_page(gray, color=color)), rotation).save(cleaned, format="PNG")
                     text = request.app.state.ocr.recognize_handwriting(cleaned, path, cropped=corners is not None)
                     return {"text": text}
             elif scan is not None:

@@ -62,11 +62,33 @@ func recognize(_ url: URL) throws -> [Fragment] {
     }
 }
 
-do {
-    let pages = try CommandLine.arguments.dropFirst().map { path in
-        try recognize(URL(fileURLWithPath: path))
+func documentCorners(_ url: URL) throws -> [[Double]]? {
+    if #available(macOS 12.0, *) {
+        let request = VNDetectDocumentSegmentationRequest()
+        try VNImageRequestHandler(url: url, options: [:]).perform([request])
+        guard let page = request.results?.first else { return nil }
+        return [page.topLeft, page.topRight, page.bottomRight, page.bottomLeft].map {
+            [Double($0.x), Double(1 - $0.y)]
+        }
     }
-    let output = try JSONEncoder().encode(pages)
+    return nil
+}
+
+do {
+    let arguments = CommandLine.arguments.dropFirst()
+    let encoder = JSONEncoder()
+    let output: Data
+    if arguments.first == "--document-corners" {
+        let pages = arguments.dropFirst().map { path in
+            try? documentCorners(URL(fileURLWithPath: path))
+        }
+        output = try encoder.encode(pages)
+    } else {
+        let pages = try arguments.map { path in
+            try recognize(URL(fileURLWithPath: path))
+        }
+        output = try encoder.encode(pages)
+    }
     FileHandle.standardOutput.write(output)
 } catch {
     let message = "Vision OCR failed: \(error)\n"

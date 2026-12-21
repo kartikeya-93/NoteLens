@@ -13,7 +13,7 @@ from PIL import Image, ImageDraw, ImageOps
 from pypdf import PdfReader
 
 from backend.app.main import app
-from backend.app.pipeline.scan import clean_page
+from backend.app.pipeline.scan import clean_page, straighten
 from backend.app.services.library import Library
 
 
@@ -150,7 +150,10 @@ class HttpTests(unittest.IsolatedAsyncioTestCase):
         cleaned, raw, cropped = comparisons[0]
         self.assertTrue(cropped)
         np.testing.assert_array_equal(raw, original_views[0])
-        np.testing.assert_array_equal(cleaned, np.rot90(clean_page(np.rot90(raw)), -1))
+        with Image.open(BytesIO(self.original)) as photo:
+            points = np.float32(np.array(json.loads(corners)) * [photo.width - 1, photo.height - 1])
+            color_crop = straighten(np.asarray(photo), points)
+        np.testing.assert_array_equal(cleaned, np.rot90(clean_page(np.rot90(raw), color=color_crop), -1))
 
     async def test_library_keeps_images_and_can_export_and_back_up(self):
         scan = await self.scan()
