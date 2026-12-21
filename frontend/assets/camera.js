@@ -1,6 +1,7 @@
 const openCamera = document.querySelector("#open-camera");
 const nativeCamera = document.querySelector("#native-camera");
 const cameraDialog = document.querySelector("#camera-dialog");
+const cameraTitle = document.querySelector("#camera-title");
 const cameraFrame = document.querySelector("#camera-frame");
 const cameraPreview = document.querySelector("#camera-preview");
 const cameraStatus = document.querySelector("#camera-status");
@@ -11,6 +12,7 @@ const cameraSampleContext = cameraSample.getContext("2d", { willReadFrequently: 
 
 let cameraAttempt = null;
 let cameraStream = null;
+let replaceCameraPhoto = false;
 let cameraTimer = null;
 
 function pageTouchesFrame(luminance, width, height, brightness) {
@@ -123,15 +125,18 @@ function stopCamera() {
   capturePhoto.disabled = true;
 }
 
-openCamera.addEventListener("click", async () => {
+async function openScanCamera(replace = false) {
+  if (cameraDialog.open || (!replace && multipleMode.checked && !prepareNextDocumentPage())) return;
+  replaceCameraPhoto = replace;
   if (!navigator.mediaDevices?.getUserMedia) {
     nativeCamera.click();
     return;
   }
-  if (cameraDialog.open) return;
   const attempt = Symbol();
   cameraAttempt = attempt;
   showStatus(cameraStatus, "Starting camera…");
+  const pageNumber = replace ? currentDocumentPageNumber() : draftPages.length + 1;
+  cameraTitle.textContent = multipleMode.checked ? `Capture page ${pageNumber}` : "Capture a notebook page";
   cameraDialog.showModal();
   let previewTimeout;
   try {
@@ -164,18 +169,25 @@ openCamera.addEventListener("click", async () => {
   } finally {
     clearTimeout(previewTimeout);
   }
+}
+
+openCamera.addEventListener("click", () => openScanCamera());
+document.querySelector("#scan-next-page").addEventListener("click", () => openScanCamera());
+retakePhoto.addEventListener("click", () => {
+  if (selectedPhotoSource === "camera") openScanCamera(true);
+  else openPhotoPicker(true);
 });
 
 function scanCameraPhoto(photo) {
-  if (!photo) return;
-  selectPhoto(photo);
-  form.requestSubmit();
+  selectPhoto(photo, { source: "camera", replace: replaceCameraPhoto, scan: true });
+  replaceCameraPhoto = false;
 }
 
 nativeCamera.addEventListener("change", () => {
   scanCameraPhoto(nativeCamera.files[0]);
   nativeCamera.value = "";
 });
+nativeCamera.addEventListener("cancel", () => { replaceCameraPhoto = false; });
 
 closeCamera.addEventListener("click", () => {
   stopCamera();

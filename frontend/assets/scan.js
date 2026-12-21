@@ -1,6 +1,8 @@
 const scanWorkspace = document.querySelector("#scan-workspace");
 const libraryWorkspace = document.querySelector("#library");
 const workspaceLinks = [...document.querySelectorAll(".site-nav a")];
+const scanMode = document.querySelector("#scan-mode");
+const multipleMode = document.querySelector("#mode-multiple");
 const form = document.querySelector("#scan-form");
 const photoInput = document.querySelector("#photo");
 const chooseButton = document.querySelector("#choose-photo");
@@ -14,7 +16,11 @@ const original = document.querySelector("#original");
 const originalPlaceholder = document.querySelector("#original-placeholder");
 const cleanedCard = document.querySelector("#cleaned-card");
 const cleaned = document.querySelector("#cleaned");
-const addDraft = document.querySelector("#add-draft");
+const documentReviewActions = document.querySelector("#document-review-actions");
+const chooseNextPhoto = document.querySelector("#choose-next-photo");
+const retakePhoto = document.querySelector("#retake-photo");
+const downloadSinglePdf = document.querySelector("#download-single-pdf");
+const importPhotosButton = document.querySelector("#open-import");
 const download = document.querySelector("#download");
 const readText = document.querySelector("#read-text");
 const transcript = document.querySelector("#transcript");
@@ -49,6 +55,9 @@ const libraryPages = document.querySelector("#library-pages");
 const exportLibrary = document.querySelector("#export-library");
 
 let selectedPhoto = null;
+let selectedPhotoSource = "photo";
+let documentPageKey = null;
+let replacePhotoOnPick = false;
 let originalUrl = null;
 let scanUrl = null;
 let scanImage = null;
@@ -103,6 +112,23 @@ function showWorkspace(event) {
 window.addEventListener("hashchange", showWorkspace);
 showWorkspace();
 
+function syncScanMode() {
+  const multiple = multipleMode.checked;
+  const hasScan = pageId !== null;
+  savePage.hidden = multiple || !hasScan;
+  saveShortcut.hidden = multiple || !hasScan;
+  scanButton.hidden = !selectedPhoto || (multiple && hasScan);
+  importPhotosButton.hidden = multiple;
+  documentReviewActions.hidden = !multiple;
+  chooseNextPhoto.hidden = !multiple;
+  retakePhoto.hidden = !multiple;
+  downloadSinglePdf.hidden = multiple;
+  document.dispatchEvent(new Event("notelens:scan-change"));
+}
+
+scanMode.addEventListener("change", syncScanMode);
+syncScanMode();
+
 function showStatus(element, message, isError = false) {
   element.textContent = message;
   element.toggleAttribute("data-error", isError);
@@ -132,7 +158,6 @@ function clearScan() {
   cleanedCard.hidden = true;
   cleaned.hidden = true;
   cleaned.removeAttribute("src");
-  addDraft.textContent = "Add to PDF";
   download.hidden = true;
   download.removeAttribute("href");
   if (scanUrl) URL.revokeObjectURL(scanUrl);
@@ -149,8 +174,6 @@ function clearScan() {
   restoreFullFrame.hidden = true;
   restoreFullFrame.disabled = false;
   pageId = null;
-  savePage.hidden = true;
-  saveShortcut.hidden = true;
   viewLibrary.hidden = true;
   pageSubject.value = "";
   pageTags.value = "";
@@ -173,6 +196,7 @@ function clearScan() {
   originalReading.hidden = true;
   originalReadingText.value = "";
   showStatus(originalOcrStatus, "");
+  syncScanMode();
 }
 
 function usesPageCrop(corners) {
@@ -210,9 +234,7 @@ async function requestScan(photo, corners, angle, signal) {
   return { png: await response.blob(), headers: response.headers };
 }
 
-function selectPhoto(photo) {
-  if (!photo) return;
-
+function resetPhotoSelection() {
   activeScan?.abort();
   activeScan = null;
   activePreview?.abort();
@@ -221,28 +243,54 @@ function selectPhoto(photo) {
   activeReopen?.abort();
   activeReopen = null;
   reopenedPage = null;
+  selectedPhoto = null;
+  documentPageKey = null;
+  if (originalUrl) URL.revokeObjectURL(originalUrl);
+  originalUrl = null;
+  original.removeAttribute("src");
+  original.hidden = true;
+  originalCard.hidden = true;
+  filename.textContent = "JPEG, PNG, HEIC or WebP";
+  scanButton.disabled = true;
   clearScan();
   showStatus(status, "");
+}
 
+function selectPhoto(photo, { source = "photo", replace = false, scan = multipleMode.checked } = {}) {
+  if (!photo) return;
+
+  const pageKey = replace && documentPageKey ? documentPageKey : photo;
+  resetPhotoSelection();
   selectedPhoto = photo;
+  selectedPhotoSource = source;
+  documentPageKey = pageKey;
   filename.textContent = photo.name;
   originalCard.hidden = false;
   originalCard.open = true;
   original.hidden = true;
   originalPlaceholder.hidden = false;
   originalPlaceholder.textContent = "Loading preview…";
-  if (originalUrl) URL.revokeObjectURL(originalUrl);
   originalUrl = URL.createObjectURL(photo);
   original.src = originalUrl;
   scanButton.hidden = false;
   scanButton.disabled = false;
+  if (scan) form.requestSubmit();
 }
 
-chooseButton.addEventListener("click", () => photoInput.click());
+function openPhotoPicker(replace = false) {
+  if (!replace && multipleMode.checked && !prepareNextDocumentPage()) return;
+  replacePhotoOnPick = replace;
+  photoInput.click();
+}
+
+chooseButton.addEventListener("click", () => openPhotoPicker());
+chooseNextPhoto.addEventListener("click", () => openPhotoPicker());
 photoInput.addEventListener("change", () => {
-  selectPhoto(photoInput.files[0]);
+  selectPhoto(photoInput.files[0], { replace: replacePhotoOnPick });
   photoInput.value = "";
+  replacePhotoOnPick = false;
 });
+photoInput.addEventListener("cancel", () => { replacePhotoOnPick = false; });
 
 original.addEventListener("load", () => {
   original.hidden = false;
@@ -290,7 +338,8 @@ dropZone.addEventListener("dragleave", (event) => {
 dropZone.addEventListener("drop", (event) => {
   event.preventDefault();
   dropZone.classList.remove("dragging");
-  selectPhoto(event.dataTransfer.files[0]);
+  const photo = event.dataTransfer.files[0];
+  if (photo && (!multipleMode.checked || prepareNextDocumentPage())) selectPhoto(photo);
 });
 
 form.addEventListener("submit", async (event) => {
@@ -331,9 +380,8 @@ form.addEventListener("submit", async (event) => {
         showStatus(ocrStatus, "Saved transcript loaded.");
       }
     }
-    savePage.hidden = false;
     saveShortcut.textContent = priorPage ? "Update saved page" : "Save to library";
-    saveShortcut.hidden = false;
+    syncScanMode();
     if (suggestedCorners) showStatus(status, "Full photo kept. Review the crop to include all your writing.");
     else if (scanCorners) showStatus(status, "Page cropped and straightened.");
     else showStatus(status, "Full photo kept. Use Adjust crop, or retake the photo with all four page corners visible.");
@@ -702,7 +750,7 @@ async function refreshLibrary(expandedId) {
 
 savePage.addEventListener("submit", async (event) => {
   event.preventDefault();
-  if (!scanImage || !pageId || activeScan) return;
+  if (multipleMode.checked || !scanImage || !pageId || activeScan) return;
 
   const id = pageId;
   const previous = reopenedPage;
@@ -754,7 +802,7 @@ async function reopenOriginal() {
     const [page, blob] = await Promise.all([details.json(), source.blob()]);
     if (activeReopen !== controller) return;
     const extensions = { JPEG: "jpg", HEIF: "heic", PNG: "png", WEBP: "webp" };
-    selectPhoto(new File([blob], `${page.title}.${extensions[page.original_format]}`, { type: blob.type }));
+    selectPhoto(new File([blob], `${page.title}.${extensions[page.original_format]}`, { type: blob.type }), { scan: false });
     reopenedPage = page;
     form.requestSubmit();
   } catch (error) {

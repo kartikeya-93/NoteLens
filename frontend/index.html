@@ -8,13 +8,13 @@
     <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
     <link rel="icon" type="image/png" sizes="192x192" href="/assets/icon-192.png">
     <link rel="apple-touch-icon" href="/assets/icon-192.png">
-    <link rel="stylesheet" href="/assets/scan.css?v=20">
+    <link rel="stylesheet" href="/assets/scan.css?v=21">
     <script src="/assets/pdf-selection.js" defer></script>
-    <script src="/assets/scan.js?v=20" defer></script>
-    <script src="/assets/document-draft.js" defer></script>
+    <script src="/assets/scan.js?v=21" defer></script>
+    <script src="/assets/document-draft.js?v=21" defer></script>
     <script src="/assets/restore-library.js" defer></script>
     <script src="/assets/batch-import.js" defer></script>
-    <script src="/assets/camera.js?v=20" defer></script>
+    <script src="/assets/camera.js?v=21" defer></script>
     <script src="/assets/install.js" defer></script>
   </head>
   <body>
@@ -39,6 +39,13 @@
       <div id="scan-workspace">
         <section id="scan" aria-labelledby="scan-title">
           <h1 id="scan-title" tabindex="-1">Scan a notebook page</h1>
+          <fieldset class="scan-mode" id="scan-mode">
+            <legend>How many pages?</legend>
+            <div class="scan-mode-options">
+              <label><input type="radio" name="scan-mode" value="single" checked> Single page</label>
+              <label><input type="radio" name="scan-mode" value="multiple" id="mode-multiple"> Multiple pages</label>
+            </div>
+          </fieldset>
           <form id="scan-form" class="scan-intake">
             <div class="camera-intake">
               <div class="page-guide" aria-hidden="true"><span></span></div>
@@ -61,7 +68,7 @@
                 <button class="button button-secondary" id="choose-photo" type="button">Choose photo</button>
               </div>
               <div class="intake-actions">
-                <button class="button button-secondary" id="open-import" type="button">Import multiple photos</button>
+                <button class="button button-secondary" id="open-import" type="button">Bulk import to library</button>
                 <button class="button button-secondary" id="open-draft" type="button" hidden>PDF pages</button>
                 <button class="button button-primary" id="scan-photo" type="submit" disabled hidden>Scan photo</button>
               </div>
@@ -79,15 +86,21 @@
                     <button class="button button-secondary" id="read-text" type="button" hidden>Read text</button>
                     <a class="button button-primary" id="save-shortcut" href="#save-page" hidden>Save to library</a>
                   </div>
+                  <div class="scan-actions document-review-actions" id="document-review-actions" hidden>
+                    <button class="button button-primary" id="scan-next-page" type="button">Scan next page</button>
+                    <button class="button button-secondary" id="finish-document" type="button">Finish PDF</button>
+                  </div>
                 </header>
                 <div class="preview">
                   <img id="cleaned" alt="Cleaned notebook scan" hidden>
                 </div>
                 <div class="scan-actions preview-tools">
-                  <button class="button button-secondary" id="add-draft" type="button">Add to PDF</button>
+                  <button class="read-text" id="choose-next-photo" type="button" hidden>Choose next photo</button>
+                  <button class="read-text" id="retake-photo" type="button" hidden>Retake</button>
                   <button class="read-text" id="restore-full-frame" type="button" hidden>Restore full photo</button>
                   <button class="read-text" id="rotate-scan" type="button" hidden>Rotate right</button>
                   <a class="download" id="download" download hidden>Download PNG</a>
+                  <button class="read-text" id="download-single-pdf" type="button">Download PDF</button>
                 </div>
               </section>
               <details class="preview-card" id="original-card" hidden>
@@ -216,9 +229,8 @@
         </label>
         <p class="status" id="draft-status" role="status"></p>
         <div class="crop-actions draft-actions">
-          <button class="button button-secondary" id="draft-next-camera" type="button">Scan next page</button>
-          <button class="button button-secondary" id="draft-next-photo" type="button">Choose next photo</button>
           <button class="button button-primary" id="download-draft" type="button">Download PDF</button>
+          <button class="button button-secondary" id="new-draft" type="button" hidden>Start new PDF</button>
         </div>
       </dialog>
       <dialog class="workspace-dialog" id="restore-dialog" aria-labelledby="restore-title">

@@ -109,7 +109,7 @@ To open NoteLens on a phone, connect both devices to the same Wi-Fi network. Sta
 Wi-Fi address. Open `http://YOUR_MAC_WIFI_IP:8000/` on the phone, using the port
 shown by the server. If the Mac receives a new address, update the phone link.
 
-Use **Import multiple photos** to scan and save several photos under one
+Use **Bulk import to library** to scan and save several photos under one
 optional subject and set of tags. Each page takes its title from the filename. Select
 **Read text during import** if you want an OCR draft for each page. The
 importer shows which photos were saved and lets you retry failed files.
@@ -119,13 +119,15 @@ access is available. It checks for low light, low detail, and pages that may
 extend out of the frame. Other browsers can use their built-in camera picker
 when supported. Taking a photo starts the scan and opens its review.
 
-To make a PDF straight from the scanner, review a scan and choose
-**Add to PDF**. Use **Scan next page** or **Choose next photo** to keep adding
-pages, then reorder them and choose **Download PDF**. To add recognized text,
-read and review it before adding the scan. Choose **Update PDF page** after
-editing a scan that is already in the document. The draft holds up to 20 scans
-with a combined limit of 64 MiB and stays in the current tab until it reloads
-or closes.
+Choose **Single page** to scan a page, save it to the library, or download it.
+Choose **Multiple pages** to build a PDF as you scan. Review the crop and use
+**Retake** to replace the current photo if needed. **Scan next page** and
+**Choose next photo** add the reviewed page and open the next capture. To
+include recognized text, read and review it before moving on. Choose
+**Finish PDF** after the last page, then reorder pages and download the file.
+Choose **Start new PDF** after download to clear the draft and start again.
+The draft holds up to 20 scans with a combined limit of 64 MiB and stays in
+the current tab until it reloads or closes.
 
 On localhost or an HTTPS deployment, supporting browsers can install NoteLens
 as a standalone app. Use **Install NoteLens** if shown, or your browser's

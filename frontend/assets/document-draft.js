@@ -5,18 +5,33 @@ const draftOptions = document.querySelector("#draft-include-text");
 const draftStatus = document.querySelector("#draft-status");
 const closeDraft = document.querySelector("#close-draft");
 const downloadDraft = document.querySelector("#download-draft");
-const draftNextCamera = document.querySelector("#draft-next-camera");
-const draftNextPhoto = document.querySelector("#draft-next-photo");
+const finishDocument = document.querySelector("#finish-document");
+const newDraft = document.querySelector("#new-draft");
+const cleanedTitle = document.querySelector("#cleaned-title");
 const draftPages = [];
 const maxDraftPages = 20;
 const maxDraftBytes = 64 * 1024 * 1024;
+let excludedPhoto = null;
 
-function renderDraft() {
-  openDraft.hidden = draftPages.length === 0;
+function currentDocumentPageNumber() {
+  const index = draftPages.findIndex((page) => page.key === documentPageKey);
+  return index < 0 ? draftPages.length + 1 : index + 1;
+}
+
+function syncDraftControls() {
+  if (excludedPhoto !== selectedPhoto) excludedPhoto = null;
+  openDraft.hidden = !multipleMode.checked || draftPages.length === 0;
   openDraft.textContent = `PDF pages (${draftPages.length})`;
+  cleanedTitle.textContent = multipleMode.checked ? `Review page ${currentDocumentPageNumber()}` : "Cleaned scan";
   downloadDraft.disabled = draftPages.length === 0 || draftList.inert;
   draftOptions.closest("label").hidden = !draftPages.some((page) => page.text.trim());
-  addDraft.textContent = draftPages.some((page) => page.id === pageId) ? "Update PDF page" : "Add to PDF";
+}
+
+document.addEventListener("notelens:scan-change", syncDraftControls);
+syncDraftControls();
+
+function renderDraft() {
+  syncDraftControls();
 
   draftList.replaceChildren();
   draftPages.forEach((page, index) => {
@@ -41,6 +56,7 @@ function renderDraft() {
       button.disabled = target < 0 || target >= draftPages.length;
       button.addEventListener("click", () => {
         [draftPages[index], draftPages[target]] = [draftPages[target], draftPages[index]];
+        newDraft.hidden = true;
         renderDraft();
         const moved = draftList.children[target];
         (moved.querySelector(`[data-step="${step}"]:enabled`) || moved.querySelector("button:enabled")).focus();
@@ -56,11 +72,13 @@ function renderDraft() {
     remove.setAttribute("aria-label", `Remove page ${index + 1} from PDF`);
     remove.addEventListener("click", () => {
       URL.revokeObjectURL(page.url);
+      if (page.key === documentPageKey) excludedPhoto = selectedPhoto;
       draftPages.splice(index, 1);
+      newDraft.hidden = true;
       renderDraft();
       const next = draftList.children[Math.min(index, draftPages.length - 1)];
       (next?.querySelector("button:enabled") || closeDraft).focus();
-      showStatus(draftStatus, draftPages.length ? "Page removed." : "Add a reviewed scan to start a PDF.");
+      showStatus(draftStatus, draftPages.length ? "Page removed." : "Scan another page to start a PDF.");
     });
     actions.append(remove);
     row.append(thumbnail, label, actions);
@@ -68,75 +86,123 @@ function renderDraft() {
   });
 }
 
-addDraft.addEventListener("click", () => {
-  if (activeScan || !scanImage || !pageId || draftList.inert) return;
+function currentScan() {
+  return {
+    key: documentPageKey,
+    title: pageTitle.value.trim() || "Untitled scan",
+    text: transcriptInput.value,
+    scan: scanImage,
+  };
+}
 
-  const index = draftPages.findIndex((page) => page.id === pageId);
-  const remainingBytes = draftPages.reduce((total, page) => total + page.scan.size, 0)
-    - (draftPages[index]?.scan.size ?? 0);
-  if (index < 0 && draftPages.length >= maxDraftPages) {
-    showStatus(draftStatus, "A PDF can hold up to 20 scans. Download it or remove a page.", true);
-  } else if (remainingBytes + scanImage.size > maxDraftBytes) {
-    showStatus(draftStatus, "Keep the PDF’s scans under 64 MiB in total.", true);
-  } else {
-    const page = {
-      id: pageId, title: pageTitle.value.trim() || "Untitled scan", text: transcriptInput.value,
-      scan: scanImage, url: URL.createObjectURL(scanImage),
-    };
-    if (index >= 0) {
-      URL.revokeObjectURL(draftPages[index].url);
-      draftPages[index] = page;
-    } else {
-      draftPages.push(page);
-    }
-    showStatus(draftStatus, index < 0 ? "Page added to PDF." : "PDF page updated.");
+function queueCurrentScan() {
+  if (activeScan || activeOcr || draftList.inert) {
+    showStatus(status, "Wait for the current operation to finish.");
+    return false;
   }
+  if (!scanImage || !documentPageKey || excludedPhoto === selectedPhoto) return true;
+
+  const index = draftPages.findIndex((page) => page.key === documentPageKey);
+  const previous = draftPages[index];
+  const page = currentScan();
+  if (previous?.scan === page.scan && previous.text === page.text && previous.title === page.title) return true;
+  const remainingBytes = draftPages.reduce((total, page) => total + page.scan.size, 0)
+    - (previous?.scan.size ?? 0);
+  if (index < 0 && draftPages.length >= maxDraftPages) {
+    showStatus(status, "This PDF already has 20 pages. Open PDF pages to finish it.", true);
+    return false;
+  }
+  if (remainingBytes + scanImage.size > maxDraftBytes) {
+    showStatus(status, "This page would put the PDF over 64 MiB. Open PDF pages or retake the photo.", true);
+    return false;
+  }
+  page.url = URL.createObjectURL(page.scan);
+  if (previous) {
+    URL.revokeObjectURL(previous.url);
+    draftPages[index] = page;
+  } else {
+    draftPages.push(page);
+  }
+  newDraft.hidden = true;
+  showStatus(draftStatus, "");
   renderDraft();
+  return true;
+}
+
+function prepareNextDocumentPage() {
+  if (!queueCurrentScan()) return false;
+  if (draftPages.length < maxDraftPages) return true;
+  showStatus(draftStatus, "This PDF has 20 pages and is ready to download.");
   draftDialog.showModal();
+  return false;
+}
+
+finishDocument.addEventListener("click", () => {
+  if (queueCurrentScan()) draftDialog.showModal();
 });
 
 openDraft.addEventListener("click", () => draftDialog.showModal());
 closeDraft.addEventListener("click", () => draftDialog.close());
-draftNextCamera.addEventListener("click", () => {
+newDraft.addEventListener("click", () => {
+  draftPages.forEach((page) => URL.revokeObjectURL(page.url));
+  draftPages.length = 0;
+  newDraft.hidden = true;
+  showStatus(draftStatus, "");
   draftDialog.close();
-  document.querySelector("#open-camera").click();
+  resetPhotoSelection();
+  renderDraft();
+  document.querySelector("#open-camera").focus();
 });
-draftNextPhoto.addEventListener("click", () => {
-  draftDialog.close();
-  chooseButton.focus();
-  chooseButton.click();
-});
+
+async function downloadScanPdf(pages, includeText, name) {
+  const body = new FormData();
+  for (const page of pages) {
+    body.append("scans", page.scan, "scan.png");
+    if (includeText) body.append("transcripts", page.text);
+  }
+  const response = await upload(
+    `/scan/document.pdf?include_text=${includeText}`, body, undefined, "The PDF could not be downloaded.",
+  );
+  const url = URL.createObjectURL(await response.blob());
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
 
 downloadDraft.addEventListener("click", async () => {
   if (!draftPages.length || downloadDraft.disabled) return;
 
-  const body = new FormData();
-  for (const page of draftPages) {
-    body.append("scans", page.scan, "scan.png");
-    if (draftOptions.checked) body.append("transcripts", page.text);
-  }
   draftList.inert = true;
-  addDraft.disabled = true;
   draftOptions.disabled = true;
   downloadDraft.disabled = true;
+  newDraft.disabled = true;
   showStatus(draftStatus, "Preparing PDF…");
   try {
-    const response = await upload(
-      `/scan/document.pdf?include_text=${draftOptions.checked}`, body, undefined, "The PDF could not be downloaded.",
-    );
-    const url = URL.createObjectURL(await response.blob());
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = "notelens-document.pdf";
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    await downloadScanPdf(draftPages, draftOptions.checked, "notelens-document.pdf");
+    newDraft.hidden = false;
     showStatus(draftStatus, "PDF ready.");
   } catch (error) {
     showStatus(draftStatus, error.message, true);
   } finally {
     draftList.inert = false;
-    addDraft.disabled = false;
     draftOptions.disabled = false;
     downloadDraft.disabled = false;
+    newDraft.disabled = false;
+  }
+});
+
+downloadSinglePdf.addEventListener("click", async () => {
+  if (activeScan || activeOcr || !scanImage) return;
+  const page = currentScan();
+  downloadSinglePdf.disabled = true;
+  try {
+    await downloadScanPdf([page], Boolean(page.text.trim()), "notelens-page.pdf");
+    if (page.scan === scanImage) showStatus(status, "PDF ready.");
+  } catch (error) {
+    if (page.scan === scanImage) showStatus(status, error.message, true);
+  } finally {
+    downloadSinglePdf.disabled = false;
   }
 });
