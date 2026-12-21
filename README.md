@@ -226,6 +226,13 @@ Run the Docker image on an always-on server with an HTTPS URL. Set
 secret settings. The sign-in username is `notelens`. Keep the password in the
 hosting account or local `.env` file. The public health check is `/healthz`.
 
+On a Linux host that uses systemd, enable Docker at boot with
+`sudo systemctl enable --now docker` and start NoteLens with
+`docker compose up -d --build`. Compose restarts the app if it exits and
+starts it again when Docker restarts, unless you stopped the container
+manually. Enable the HTTPS reverse proxy at boot too. Set an external
+uptime monitor to alert you if the public `/healthz` endpoint stops responding.
+
 Mount persistent storage at `/app/results` so the library survives restarts.
 The container listens on `PORT`, which defaults to `8000`. An empty deployment
 starts with a fresh library. To transfer a library, download its SQLite backup
