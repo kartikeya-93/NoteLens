@@ -12,12 +12,12 @@ import sys
 from tempfile import TemporaryDirectory, mkstemp
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import anyio
 import cv2
 from fastapi import Body, Depends, FastAPI, File, Form, HTTPException, Request, Response, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.security import HTTPBasic
 from fastapi.staticfiles import StaticFiles
 import numpy as np
@@ -187,6 +187,36 @@ def photo_preview(photo: UploadFile) -> Response:
     return Response(preview.getvalue(), media_type="image/png", headers={"Cache-Control": "no-store"})
 
 
+def scan_preview_bundle(
+    scan: BytesIO, original: Image.Image, cleaned: Image.Image, headers: dict[str, str],
+) -> StreamingResponse:
+    boundary = uuid4().hex
+
+    def parts():
+        yield (
+            f'--{boundary}\r\nContent-Disposition: form-data; name="scan"; filename="scan.png"\r\n'
+            "Content-Type: image/png\r\n\r\n"
+        ).encode()
+        yield scan.getvalue()
+        yield b"\r\n"
+        for name, image in (("original", original), ("cleaned", cleaned)):
+            image.thumbnail((1400, 1400), Image.Resampling.LANCZOS)
+            preview = BytesIO()
+            image.save(preview, format="JPEG", quality=88)
+            yield (
+                f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"; filename="{name}.jpg"\r\n'
+                "Content-Type: image/jpeg\r\n\r\n"
+            ).encode()
+            yield preview.getvalue()
+            yield b"\r\n"
+        yield f"--{boundary}--\r\n".encode()
+
+    return StreamingResponse(
+        parts(), media_type=f"multipart/form-data; boundary={boundary}",
+        headers={**headers, "Cache-Control": "no-store"},
+    )
+
+
 @app.post(
     "/scan",
     response_class=Response,
@@ -197,6 +227,7 @@ def create_scan(
     photo: Annotated[UploadFile, File(description="JPEG, PNG, HEIC, or WebP")],
     corners: Annotated[str | None, Form(max_length=320, description="Four normalized corner pairs in clockwise order")] = None,
     rotation: Annotated[int, Form(ge=0, le=270, multiple_of=90)] = 0,
+    previews: Annotated[bool, Form()] = False,
 ) -> Response:
     """Clean an uploaded notebook photo and return the scan as a PNG."""
     rgb = decode_upload(photo)
@@ -211,7 +242,8 @@ def create_scan(
         raise HTTPException(422, str(error)) from error
 
     png = BytesIO()
-    rotate_clockwise(Image.fromarray(result.clean), rotation).save(png, format="PNG")
+    cleaned = rotate_clockwise(Image.fromarray(result.clean), rotation)
+    cleaned.save(png, format="PNG")
     headers = {"X-Page-Detected": "true" if corners is None and result.corners is not None else "false"}
     if result.corners is not None:
         relative = np.clip(result.corners / frame, 0, 1)
@@ -219,6 +251,8 @@ def create_scan(
     if result.suggested_corners is not None:
         relative = np.clip(result.suggested_corners / frame, 0, 1)
         headers["X-Page-Crop-Suggestion"] = json.dumps(relative.round(6).tolist(), separators=(",", ":"))
+    if previews:
+        return scan_preview_bundle(png, rgb, cleaned, headers)
     return Response(png.getvalue(), media_type="image/png", headers=headers)
 
 

@@ -1,19 +1,21 @@
 const CACHE_PREFIX = "notelens-interface-";
-const CACHE_NAME = `${CACHE_PREFIX}21`;
+const CACHE_NAME = `${CACHE_PREFIX}22`;
 const INTERFACE = [
   "/",
   "/?v=18",
   "/?v=19",
   "/?v=20",
   "/?v=21",
+  "/?v=22",
   "/manifest.webmanifest",
   "/assets/scan.css?v=21",
-  "/assets/scan.js?v=21",
-  "/assets/document-draft.js?v=21",
+  "/assets/scan-recovery.js",
+  "/assets/scan.js?v=22",
+  "/assets/document-draft.js?v=22",
   "/assets/restore-library.js",
   "/assets/batch-import.js",
   "/assets/pdf-selection.js",
-  "/assets/camera.js?v=21",
+  "/assets/camera.js?v=22",
   "/assets/install.js",
   "/assets/icon-192.png",
   "/assets/icon-512.png",

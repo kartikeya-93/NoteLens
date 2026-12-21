@@ -126,13 +126,15 @@ Choose **Multiple pages** to build a PDF as you scan. Review the crop and use
 include recognized text, read and review it before moving on. Choose
 **Finish PDF** after the last page, then reorder pages and download the file.
 Choose **Start new PDF** after download to clear the draft and start again.
-The draft holds up to 20 scans with a combined limit of 64 MiB and stays in
-the current tab until it reloads or closes.
+The draft holds up to 20 scans with a combined limit of 64 MiB. NoteLens
+temporarily keeps the captured photo and PDF draft in your browser so it
+can recover them if the tab reloads. If the phone's camera does not hand
+back the photo, take it in the Camera app and use **Choose photo**.
 
 On localhost or an HTTPS deployment, supporting browsers can install NoteLens
 as a standalone app. Use **Install NoteLens** if shown, or your browser's
 install option. The installed interface can open offline. Scanning, OCR, and
-library access still require the NoteLens server. The browser caches only
+library access still require the NoteLens server. The service worker caches
 the interface files.
 
 Use **Adjust crop** to move the four page corners with a pointer or the arrow

@@ -13,6 +13,8 @@ const cameraSampleContext = cameraSample.getContext("2d", { willReadFrequently: 
 let cameraAttempt = null;
 let cameraStream = null;
 let replaceCameraPhoto = false;
+let receivingCameraPhoto = false;
+let openingNativeCamera = false;
 let cameraTimer = null;
 
 function pageTouchesFrame(luminance, width, height, brightness) {
@@ -126,9 +128,18 @@ function stopCamera() {
 }
 
 async function openScanCamera(replace = false) {
-  if (cameraDialog.open || (!replace && multipleMode.checked && !prepareNextDocumentPage())) return;
+  if (cameraDialog.open || openingNativeCamera
+      || (!replace && multipleMode.checked && !prepareNextDocumentPage())) return;
+  cameraRecoveryNotice.hidden = true;
   replaceCameraPhoto = replace;
   if (!navigator.mediaDevices?.getUserMedia) {
+    if (multipleMode.checked) {
+      openingNativeCamera = true;
+      const ready = await waitForDraftBeforePicker();
+      openingNativeCamera = false;
+      if (!ready) return;
+    }
+    writeScanSession("camera", { replace, key: replace ? documentPageKey : null });
     nativeCamera.click();
     return;
   }
@@ -178,16 +189,48 @@ retakePhoto.addEventListener("click", () => {
   else openPhotoPicker(true);
 });
 
-function scanCameraPhoto(photo) {
-  selectPhoto(photo, { source: "camera", replace: replaceCameraPhoto, scan: true });
+function scanCameraPhoto(photo, attempt) {
+  selectPhoto(photo, {
+    source: "camera", replace: attempt?.replace ?? replaceCameraPhoto, key: attempt?.key, scan: true,
+  });
   replaceCameraPhoto = false;
 }
 
-nativeCamera.addEventListener("change", () => {
-  scanCameraPhoto(nativeCamera.files[0]);
-  nativeCamera.value = "";
+async function acceptNativeCameraPhoto() {
+  const file = nativeCamera.files[0];
+  if (!file || receivingCameraPhoto) return;
+  receivingCameraPhoto = true;
+  const attempt = readScanSession("camera");
+  cameraRecoveryNotice.hidden = true;
+  showStatus(status, "Opening camera photo…");
+  try {
+    if (!file.size) throw new Error("The camera returned an empty photo.");
+    if (file.size > 20 * 1024 * 1024) {
+      throw new Error("Choose a camera photo no larger than 20 MiB.");
+    }
+    // Copy the temporary Android camera file before clearing the picker.
+    const photo = new File([await file.arrayBuffer()], file.name, { type: file.type, lastModified: file.lastModified });
+    scanCameraPhoto(photo, attempt);
+    await photoCheckpoint;
+  } catch (error) {
+    showStatus(status, error.message || "The camera photo could not be opened.", true);
+    cameraRecoveryNotice.hidden = false;
+  } finally {
+    writeScanSession("camera", null);
+    nativeCamera.value = "";
+    receivingCameraPhoto = false;
+  }
+}
+
+nativeCamera.addEventListener("change", acceptNativeCameraPhoto);
+nativeCamera.addEventListener("cancel", () => {
+  replaceCameraPhoto = false;
+  writeScanSession("camera", null);
 });
-nativeCamera.addEventListener("cancel", () => { replaceCameraPhoto = false; });
+window.addEventListener("pageshow", acceptNativeCameraPhoto);
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) acceptNativeCameraPhoto();
+});
 
 closeCamera.addEventListener("click", () => {
   stopCamera();

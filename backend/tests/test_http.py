@@ -1,4 +1,6 @@
 from contextlib import closing
+from email import policy
+from email.parser import BytesParser
 from io import BytesIO
 import json
 import os
@@ -88,6 +90,28 @@ class HttpTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("X-Page-Corners", manual.headers)
         invalid = await self.scan(corners="[[0,0],[1,1],[1,0],[0,1]]")
         self.assertEqual(invalid.status_code, 422)
+
+    async def test_optional_scan_bundle_keeps_full_png_and_bounds_phone_previews(self):
+        jpeg = BytesIO()
+        with Image.open(BytesIO(self.original)) as photo:
+            exif = photo.getexif()
+            exif[274] = 6
+            photo.resize((1440, 1680)).save(jpeg, format="JPEG", exif=exif)
+        files = {"photo": ("camera.jpg", jpeg.getvalue(), "image/jpeg")}
+        plain = await self.http.post("/scan", files=files)
+        bundle = await self.http.post("/scan", data={"previews": "true"}, files=files)
+        self.assertEqual(bundle.status_code, 200)
+        self.assertEqual(bundle.headers["x-page-corners"], plain.headers["x-page-corners"])
+        message = BytesParser(policy=policy.default).parsebytes(
+            f'Content-Type: {bundle.headers["content-type"]}\r\n\r\n'.encode() + bundle.content,
+        )
+        parts = {part.get_param("name", header="content-disposition"): part.get_payload(decode=True)
+                 for part in message.iter_parts()}
+        self.assertEqual(parts["scan"], plain.content)
+        with Image.open(BytesIO(parts["original"])) as original, Image.open(BytesIO(parts["cleaned"])) as cleaned:
+            self.assertEqual(original.size, (1400, 1200))
+            self.assertEqual(original.format, "JPEG")
+            self.assertLessEqual(max(cleaned.size), 1400)
 
     async def test_ocr_reads_the_cleaned_scan_or_an_oriented_original_with_optional_crop(self):
         scan = await self.scan()

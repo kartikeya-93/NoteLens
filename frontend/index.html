@@ -10,11 +10,12 @@
     <link rel="apple-touch-icon" href="/assets/icon-192.png">
     <link rel="stylesheet" href="/assets/scan.css?v=21">
     <script src="/assets/pdf-selection.js" defer></script>
-    <script src="/assets/scan.js?v=21" defer></script>
-    <script src="/assets/document-draft.js?v=21" defer></script>
+    <script src="/assets/scan-recovery.js" defer></script>
+    <script src="/assets/scan.js?v=22" defer></script>
+    <script src="/assets/document-draft.js?v=22" defer></script>
     <script src="/assets/restore-library.js" defer></script>
     <script src="/assets/batch-import.js" defer></script>
-    <script src="/assets/camera.js?v=21" defer></script>
+    <script src="/assets/camera.js?v=22" defer></script>
     <script src="/assets/install.js" defer></script>
   </head>
   <body>
@@ -76,6 +77,9 @@
           </form>
 
           <div class="review-workspace" id="scan-review" tabindex="-1">
+            <p class="connection-status" id="camera-recovery" role="status" hidden>
+              The camera didn’t return a new photo. Take a photo in your phone’s Camera app, then tap Choose photo here.
+            </p>
             <p class="status" id="status" role="status"></p>
             <div class="comparison">
               <section class="preview-card" id="cleaned-card" aria-labelledby="cleaned-title" hidden>
@@ -222,7 +226,7 @@
           <h2 id="draft-title">PDF pages</h2>
           <button class="button button-secondary" id="close-draft" type="button" autofocus>Close</button>
         </header>
-        <p>Pages stay in this tab until you reload or close it.</p>
+        <p>Download your PDF to keep a copy. NoteLens can recover this draft if the tab reloads.</p>
         <ol id="draft-pages" aria-label="PDF page order"></ol>
         <label class="pdf-options">
           <input id="draft-include-text" type="checkbox" checked> Include text from reviewed pages

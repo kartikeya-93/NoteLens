@@ -12,6 +12,7 @@ const draftPages = [];
 const maxDraftPages = 20;
 const maxDraftBytes = 64 * 1024 * 1024;
 let excludedPhoto = null;
+let draftCheckpoint = Promise.resolve();
 
 function currentDocumentPageNumber() {
   const index = draftPages.findIndex((page) => page.key === documentPageKey);
@@ -30,8 +31,12 @@ function syncDraftControls() {
 document.addEventListener("notelens:scan-change", syncDraftControls);
 syncDraftControls();
 
-function renderDraft() {
+function renderDraft(checkpoint = true) {
   syncDraftControls();
+  if (checkpoint) {
+    const pages = draftPages.map(({ url, ...page }) => page);
+    draftCheckpoint = writeScanRecovery("pdf", pages.length ? pages : null);
+  }
 
   draftList.replaceChildren();
   draftPages.forEach((page, index) => {
@@ -86,12 +91,22 @@ function renderDraft() {
   });
 }
 
+function restoreScanPdf(pages) {
+  draftPages.push(...pages.map((page) => ({
+    ...page, url: URL.createObjectURL(page.thumbnail || page.scan),
+  })));
+  renderDraft(false);
+}
+
 function currentScan() {
   return {
     key: documentPageKey,
     title: pageTitle.value.trim() || "Untitled scan",
     text: transcriptInput.value,
     scan: scanImage,
+    thumbnail: scanThumbnail,
+    corners: manualCorners,
+    rotation,
   };
 }
 
@@ -116,7 +131,7 @@ function queueCurrentScan() {
     showStatus(status, "This page would put the PDF over 64 MiB. Open PDF pages or retake the photo.", true);
     return false;
   }
-  page.url = URL.createObjectURL(page.scan);
+  page.url = URL.createObjectURL(page.thumbnail);
   if (previous) {
     URL.revokeObjectURL(previous.url);
     draftPages[index] = page;
@@ -137,6 +152,15 @@ function prepareNextDocumentPage() {
   return false;
 }
 
+async function waitForDraftBeforePicker() {
+  await draftCheckpoint;
+  if (navigator.userActivation?.isActive === false) {
+    showStatus(status, "Your pages are ready. Tap the camera or photo button again.");
+    return false;
+  }
+  return true;
+}
+
 finishDocument.addEventListener("click", () => {
   if (queueCurrentScan()) draftDialog.showModal();
 });
@@ -149,6 +173,7 @@ newDraft.addEventListener("click", () => {
   newDraft.hidden = true;
   showStatus(draftStatus, "");
   draftDialog.close();
+  writeScanRecovery("photo", null);
   resetPhotoSelection();
   renderDraft();
   document.querySelector("#open-camera").focus();
