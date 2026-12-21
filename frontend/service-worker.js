@@ -1,5 +1,5 @@
 const CACHE_PREFIX = "notelens-interface-";
-const CACHE_NAME = `${CACHE_PREFIX}14`;
+const CACHE_NAME = `${CACHE_PREFIX}15`;
 const INTERFACE = [
   "/",
   "/manifest.webmanifest",

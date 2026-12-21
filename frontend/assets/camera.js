@@ -133,6 +133,7 @@ openCamera.addEventListener("click", async () => {
   cameraAttempt = attempt;
   showStatus(cameraStatus, "Starting camera…");
   cameraDialog.showModal();
+  let previewTimeout;
   try {
     const stream = await navigator.mediaDevices.getUserMedia({
       video: { facingMode: { ideal: "environment" }, width: { ideal: 1600 } }, audio: false,
@@ -142,11 +143,16 @@ openCamera.addEventListener("click", async () => {
       return;
     }
     cameraStream = stream;
+    cameraFrame.hidden = false;
     cameraPreview.srcObject = stream;
-    await cameraPreview.play();
+    await Promise.race([
+      cameraPreview.play(),
+      new Promise((_, reject) => {
+        previewTimeout = setTimeout(() => reject(new Error("Camera preview did not start.")), 8000);
+      }),
+    ]);
     if (cameraAttempt !== attempt) return;
 
-    cameraFrame.hidden = false;
     capturePhoto.disabled = false;
     showStatus(cameraStatus, "");
     checkCameraFrame();
@@ -155,6 +161,8 @@ openCamera.addEventListener("click", async () => {
     if (cameraAttempt !== attempt) return;
     stopCamera();
     showStatus(cameraStatus, "Camera unavailable. Close this window and choose a photo.", true);
+  } finally {
+    clearTimeout(previewTimeout);
   }
 });
 

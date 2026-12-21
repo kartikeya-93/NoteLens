@@ -142,4 +142,18 @@ at this size with short transcripts.
 
 ## Phone workflow
 
-The flow was tested in Chromium with a phone viewport and a simulated camera feed. It covered the framing, dark-image, and low-detail warnings, capture, automatic crop, OCR correction, save, meaning search, searchable PDF export, and restoring and rotating the full frame while retaining transcript edits. The demo uses a synthetic study page. Physical phone camera behavior remains to be verified. [Watch the recorded workflow](notelens-phone-demo.webm)
+The recorded Chromium flow uses a simulated camera feed and covers the framing,
+dark-image, and low-detail warnings, capture, crop, OCR correction, save,
+meaning search, searchable PDF export, and full-frame restoration. A physical
+phone also verified capture through the Wi-Fi camera picker and reviewed crops.
+[Watch the recorded workflow](notelens-phone-demo.webm)
+
+For release testing, a fresh Python 3.13 environment on macOS installed the
+pinned requirements and passed all 30 backend tests. A Chromium phone profile
+passed capture, warnings, crop, OCR, save, keyword search, and PDF export over
+local HTTPS with Apple Vision and Tesseract. It reloaded the cached app shell
+offline. An iPhone-sized WebKit profile recovered from a stalled simulated
+preview, accepted a photo through the camera-picker path, and completed OCR,
+save, search, and PDF export. It also opened the cached shell with its test
+server stopped. Real camera capture and home-screen installation on a second
+physical phone still need a device check.

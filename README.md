@@ -104,6 +104,11 @@ Open [NoteLens](http://127.0.0.1:8000/), choose or drop a photo, and click
 **Scan photo**. Compare the original with the result, then use **Download PNG**
 to save it. Uploads can be up to 20 MiB and 25 megapixels.
 
+To open NoteLens on a phone, connect both devices to the same Wi-Fi network. Start the server with
+`--host YOUR_MAC_WIFI_IP` in place of `--host 127.0.0.1`, using the Mac's current
+Wi-Fi address. Open `http://YOUR_MAC_WIFI_IP:8000/` on the phone, using the port
+shown by the server. If the Mac receives a new address, update the phone link.
+
 Use **Import multiple photos** to scan and save several photos under one
 optional subject and set of tags. Each page takes its title from the filename. Select
 **Read text during import** if you want an OCR draft for each page. The
@@ -198,9 +203,10 @@ the selected subject using their titles and transcripts. Model setup downloads
 weights only. Queries and note text are processed on your machine.
 
 The workspace uses `POST /scan`, available in the [API reference](http://127.0.0.1:8000/docs).
-The endpoint returns a PNG and an `X-Page-Detected` header. When the header is
-`false`, the scan keeps the original framing. The API returns each scan
-directly without adding it to the dataset.
+The endpoint returns a PNG. `X-Page-Detected` reports whether an automatic crop
+was applied. `X-Page-Corners` gives the corners of an applied crop, including a
+manual one. `X-Page-Crop-Suggestion` gives corners to review when the original
+frame was kept. The API returns each scan directly without adding it to the dataset.
 
 ### Start with Docker Compose
 
