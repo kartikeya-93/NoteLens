@@ -30,7 +30,8 @@ class SemanticSearch:
         self.tokenizer.enable_truncation(max_length=128, stride=24)
         self.tokenizer.no_padding()
 
-    @lru_cache(maxsize=384)
+    # Keep a semester's page embeddings resident across consecutive full-library searches.
+    @lru_cache(maxsize=1024)
     def _embed(self, text: str) -> np.ndarray:
         paragraphs = re.split(r"\n\s*\n", text.strip())
         chunks = [

@@ -125,6 +125,21 @@ Sixteen synthetic study notes across four subjects were tested with 16 natural-l
 .venv/bin/python -m ml.evaluate_search
 ```
 
+### Semester-sized library
+
+A temporary library held the 16 labeled benchmark pages and 496 synthetic
+pages on nearby topics. Through the app's search endpoint, meaning search
+found the expected page first for 13 of 20 queries and within the first three
+for 16. Exact keyword search found the expected page first for four queries.
+
+On the development Mac, the first meaning search took 6.7 seconds. Two repeat
+searches took 6–11 milliseconds after the embedding cache was enlarged to hold
+the full library. With the previous cache, those repeat searches took 6.4–8.8
+seconds because page embeddings were recomputed. A backup downloaded through
+the app restored all 512 metadata records, transcripts, tags, original photos,
+and cleaned scans. The synthetic fixture measured recovery and search behavior
+at this size with short transcripts.
+
 ## Phone workflow
 
 The flow was tested in Chromium with a phone viewport and a simulated camera feed. It covered the framing, dark-image, and low-detail warnings, capture, automatic crop, OCR correction, save, meaning search, searchable PDF export, and restoring and rotating the full frame while retaining transcript edits. The demo uses a synthetic study page. Physical phone camera behavior remains to be verified. [Watch the recorded workflow](notelens-phone-demo.webm)
