@@ -8,9 +8,10 @@
     <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
     <link rel="icon" type="image/png" sizes="192x192" href="/assets/icon-192.png">
     <link rel="apple-touch-icon" href="/assets/icon-192.png">
-    <link rel="stylesheet" href="/assets/scan.css?v=18">
+    <link rel="stylesheet" href="/assets/scan.css?v=19">
     <script src="/assets/pdf-selection.js" defer></script>
     <script src="/assets/scan.js?v=18" defer></script>
+    <script src="/assets/restore-library.js" defer></script>
     <script src="/assets/batch-import.js" defer></script>
     <script src="/assets/camera.js" defer></script>
     <script src="/assets/install.js" defer></script>
@@ -178,6 +179,7 @@
             <div class="scan-actions">
               <a class="download" id="export-library" download hidden>Export shown pages as PDF</a>
               <a class="download" href="/library.sqlite3" download>Download library backup</a>
+              <button class="button button-secondary" id="open-restore" type="button">Restore library backup</button>
             </div>
             <label class="pdf-options">
               <input id="pdf-include-text" type="checkbox"> Include searchable transcript text in PDFs
@@ -199,9 +201,22 @@
       </section>
       <datalist id="subject-options"></datalist>
       <datalist id="tag-options"></datalist>
+      <dialog class="workspace-dialog" id="restore-dialog" aria-labelledby="restore-title">
+        <h2 id="restore-title">Restore library backup</h2>
+        <p>Choose a NoteLens backup to add missing pages to your library.</p>
+        <form class="dialog-form" id="restore-form">
+          <label for="restore-file">NoteLens backup file</label>
+          <input id="restore-file" type="file" required>
+          <p class="status" id="restore-status" role="status"></p>
+          <div class="crop-actions">
+            <button class="button button-secondary" id="close-restore" type="button">Close</button>
+            <button class="button button-primary" id="restore-backup" type="submit" disabled>Restore backup</button>
+          </div>
+        </form>
+      </dialog>
       <dialog class="workspace-dialog" id="import-dialog" aria-labelledby="import-title">
         <h2 id="import-title">Import notebook photos</h2>
-        <form id="import-form">
+        <form class="dialog-form" id="import-form">
           <label for="import-files">Photos</label>
           <input id="import-files" type="file" multiple
             accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif">

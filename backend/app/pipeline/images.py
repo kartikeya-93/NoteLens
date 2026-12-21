@@ -9,6 +9,10 @@ from pillow_heif import register_heif_opener
 
 register_heif_opener()
 
+MAX_UPLOAD_BYTES = 20 * 1024 * 1024
+MAX_IMAGE_PIXELS = 25_000_000
+PHOTO_FORMATS = ("JPEG", "PNG", "HEIF", "WEBP")
+
 CLOCKWISE_ROTATIONS = {
     90: Image.Transpose.ROTATE_270,
     180: Image.Transpose.ROTATE_180,
@@ -18,6 +22,18 @@ CLOCKWISE_ROTATIONS = {
 
 def rotate_clockwise(image: Image.Image, degrees: int) -> Image.Image:
     return image if degrees == 0 else image.transpose(CLOCKWISE_ROTATIONS[degrees])
+
+
+def validate_image(source: BinaryIO, formats: tuple[str, ...], *, decode: bool = False) -> str:
+    with Image.open(source, formats=formats) as image:
+        if image.width * image.height > MAX_IMAGE_PIXELS:
+            raise Image.DecompressionBombError()
+        image_format = image.format or ""
+        if decode:
+            image.load()
+        else:
+            image.verify()
+        return image_format
 
 
 def load_photo(

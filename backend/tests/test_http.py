@@ -1,7 +1,9 @@
+from contextlib import closing
 from io import BytesIO
 import json
 import os
 from pathlib import Path
+import sqlite3
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
@@ -13,7 +15,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageOps
 from pypdf import PdfReader
 
-from backend.app.main import app
+from backend.app.main import BACKUP_MEDIA_TYPE, app
 from backend.app.pipeline.scan import clean_page, straighten
 from backend.app.services.library import Library
 
@@ -231,6 +233,81 @@ class HttpTests(unittest.IsolatedAsyncioTestCase):
             (await self.http.put(f"{path}/scan", data=fields, files=replacement_file)).status_code, 409,
         )
         self.assertEqual(Library(backup_path).original(page_id), (self.original, "PNG"))
+
+    async def test_restore_merges_a_downloaded_backup_without_replacing_edits(self):
+        active = app.state.library
+        saved, edited = uuid4(), uuid4()
+        active.save(saved, "Lecture", "Edited notes", self.original, "Math",
+                    (self.original, "PNG"), tags="Revision")
+        active.save(edited, "Earlier title", "", self.original)
+        backup = (await self.http.get("/library.sqlite3")).content
+        self.assertTrue(active.remove(saved))
+        self.assertTrue(active.update(edited, "Current title", "", "Newer transcript"))
+        current = active.page(edited)
+
+        headers = {"Content-Type": BACKUP_MEDIA_TYPE}
+        auth = ("notelens", "hosted-test-password")
+        with patch.object(app.state, "access_password", auth[1]):
+            unsigned = await self.http.post("/library/restore", headers=headers, content=backup)
+            self.assertEqual(unsigned.status_code, 401)
+            restored = await self.http.post("/library/restore", auth=auth, headers=headers, content=backup)
+            self.assertEqual(restored.status_code, 200, restored.text)
+            self.assertEqual(restored.json(), {"added": 1, "skipped": 1})
+            repeated = await self.http.post("/library/restore", auth=auth, headers=headers, content=backup)
+            self.assertEqual(repeated.json(), {"added": 0, "skipped": 2})
+        self.assertEqual(active.page(edited), current)
+        self.assertEqual(active.original(saved), (self.original, "PNG"))
+        self.assertEqual(active.image(saved), self.original)
+        self.assertEqual(active.search("Edited notes", "math", "revision")[0]["id"], str(saved))
+
+    async def test_restore_accepts_an_older_backup_and_rejects_invalid_files_atomically(self):
+        path = self.directory / "earlier.sqlite3"
+        page_id = uuid4()
+        with closing(sqlite3.connect(path)) as earlier, earlier:
+            earlier.execute("""
+                CREATE TABLE pages (
+                    id TEXT PRIMARY KEY, title TEXT NOT NULL, transcript TEXT NOT NULL,
+                    png BLOB NOT NULL, updated_at TEXT NOT NULL
+                )
+            """)
+            earlier.execute(
+                "INSERT INTO pages VALUES (?, 'Earlier page', 'Reference text', ?, '2026-12-19')",
+                (str(page_id), self.original),
+            )
+
+        invalid_id = uuid4()
+        with closing(sqlite3.connect(path)) as earlier, earlier:
+            earlier.execute(
+                "INSERT INTO pages VALUES (?, 'Damaged page', '', ?, '2026-12-19')",
+                (str(invalid_id), b"unreadable scan"),
+            )
+        headers = {"Content-Type": BACKUP_MEDIA_TYPE}
+        damaged = await self.http.post("/library/restore", headers=headers, content=path.read_bytes())
+        self.assertEqual(damaged.status_code, 400)
+        self.assertEqual((await self.http.get("/pages")).json(), [])
+
+        with closing(sqlite3.connect(path)) as earlier, earlier:
+            earlier.execute("DELETE FROM pages WHERE id=?", (str(invalid_id),))
+        restored = await self.http.post("/library/restore", headers=headers, content=path.read_bytes())
+        self.assertEqual(restored.json(), {"added": 1, "skipped": 0})
+        details = (await self.http.get(f"/pages/{page_id}")).json()
+        self.assertEqual(details["transcript"], "Reference text")
+        self.assertEqual(details["tags"], "")
+        self.assertEqual(details["original_format"], "")
+        unrelated = await self.http.post("/library/restore", headers=headers, content=b"unrelated file")
+        self.assertEqual(unrelated.status_code, 400)
+
+    async def test_restore_enforces_its_size_limit_on_streamed_uploads(self):
+        async def chunks():
+            yield b"some "
+            yield b"more bytes"
+
+        with patch("backend.app.main.MAX_BACKUP_BYTES", 10):
+            response = await self.http.post(
+                "/library/restore", headers={"Content-Type": BACKUP_MEDIA_TYPE}, content=chunks(),
+            )
+        self.assertEqual(response.status_code, 413)
+        self.assertEqual((await self.http.get("/pages")).json(), [])
 
     async def test_tags_survive_legacy_edits_and_control_search_and_export(self):
         page = f"/pages/{uuid4()}"

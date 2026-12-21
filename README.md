@@ -183,10 +183,13 @@ layer and substitutes a replacement character when it cannot encode a
 character. The full transcript remains available in your library.
 
 **Download library backup** saves a snapshot of all library entries, including
-their images and transcripts. To open a backup as a separate library, point
-`NOTELENS_LIBRARY_PATH` at a copy of the downloaded SQLite file when starting
-the server. Use **Remove saved page** inside an entry to remove it from the
-current library.
+their images and transcripts. To bring that backup into another NoteLens
+installation, open **Library → Export and backup → Restore library backup**
+and choose the downloaded SQLite file. Restore adds missing pages and keeps
+the current version of any page already in the library. It accepts backups
+up to 1 GiB. To open a larger backup as a library, point
+`NOTELENS_LIBRARY_PATH` at a copy of the SQLite file when starting the server.
+Use **Remove saved page** inside an entry to remove it from the current library.
 
 ### Search by meaning
 
@@ -244,10 +247,10 @@ containers manually. Set an external uptime monitor to alert you if
 Compose keeps the library in a named volume mounted at `/app/results`, so it
 survives container restarts. For other deployment methods, mount persistent
 storage at that path. The container listens on `PORT`, which defaults to
-`8000`. An empty deployment starts with a fresh library. To transfer a library,
-download its SQLite backup and place the copy at
-`/app/results/library.sqlite3` before starting the app. The Docker image reads
-handwriting with Tesseract. For meaning search, run
+`8000`. An empty deployment starts with a fresh library. Transfer your notes
+using **Restore library backup** from the hosted app. For backups larger than
+1 GiB, place a copy at `/app/results/library.sqlite3` before starting the app.
+The Docker image reads handwriting with Tesseract. For meaning search, run
 `python -m ml.download_search_model` once with the persistent disk attached.
 
 Open the hosted HTTPS URL in Chrome on Android and sign in. Use Chrome's

@@ -2,9 +2,15 @@
 
 from collections.abc import Generator
 from contextlib import closing
+from datetime import datetime
+from io import BytesIO
 from pathlib import Path
 import sqlite3
 from uuid import UUID
+
+from PIL import Image
+
+from backend.app.pipeline.images import MAX_UPLOAD_BYTES, PHOTO_FORMATS, validate_image
 
 
 NEXT_UPDATE = """
@@ -13,6 +19,36 @@ NEXT_UPDATE = """
         strftime('%Y-%m-%dT%H:%M:%fZ', pages.updated_at, '+0.001 seconds')
     )
 """
+BACKUP_REQUIRED_COLUMNS = ("id", "title", "transcript", "png", "updated_at")
+BACKUP_OPTIONAL_COLUMNS = {"subject": "''", "tags": "''", "original": "NULL", "original_format": "''"}
+
+
+class InvalidBackup(ValueError):
+    """The uploaded file does not contain a readable NoteLens library."""
+
+
+def validate_backup_page(page: sqlite3.Row) -> None:
+    # Tag normalization can add a space after each comma in the 400-character input.
+    for name, limit in (("id", 36), ("title", 160), ("subject", 100), ("tags", 600),
+                        ("transcript", 100_000), ("updated_at", 40), ("original_format", 4)):
+        if not isinstance(page[name], str) or len(page[name]) > limit:
+            raise ValueError("Invalid page metadata")
+    if str(UUID(page["id"])) != page["id"] or not page["title"].strip():
+        raise ValueError("Invalid page identity")
+    datetime.fromisoformat(page["updated_at"])
+
+    scan = page["png"]
+    if not isinstance(scan, bytes) or not 0 < len(scan) <= MAX_UPLOAD_BYTES:
+        raise ValueError("Invalid scan size")
+    validate_image(BytesIO(scan), ("PNG",))
+
+    original, image_format = page["original"], page["original_format"]
+    if original is None and not image_format:
+        return
+    if (not isinstance(original, bytes) or not 0 < len(original) <= MAX_UPLOAD_BYTES
+            or image_format not in PHOTO_FORMATS):
+        raise ValueError("Invalid original photo")
+    validate_image(BytesIO(original), (image_format,), decode=True)
 
 
 def normalized_tags(tags: str | None) -> str | None:
@@ -173,6 +209,48 @@ class Library:
         with closing(sqlite3.connect(self.path)) as source:
             with closing(sqlite3.connect(destination)) as copy:
                 source.backup(copy)
+
+    def restore(self, backup: Path) -> tuple[int, int]:
+        """Add missing pages from a validated snapshot in one transaction."""
+        uri = f"{backup.resolve().as_uri()}?mode=ro&immutable=1"
+        with closing(sqlite3.connect(uri, uri=True)) as source:
+            source.row_factory = sqlite3.Row
+            source.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, 2 * MAX_UPLOAD_BYTES + 1024 * 1024)
+            try:
+                source.execute("PRAGMA trusted_schema=OFF")
+                table = source.execute("PRAGMA main.table_list('pages')").fetchone()
+                if table is None or table["type"] != "table":
+                    raise ValueError("Missing pages table")
+                present = {row["name"] for row in source.execute("PRAGMA main.table_info(pages)")}
+                if not set(BACKUP_REQUIRED_COLUMNS).issubset(present):
+                    raise ValueError("Missing page columns")
+                if source.execute("PRAGMA main.quick_check(1)").fetchone()[0] != "ok":
+                    raise ValueError("Damaged backup")
+
+                # Older backups do not include all optional fields. The projection
+                # uses only known columns and fixed defaults.
+                projection = ", ".join([
+                    *BACKUP_REQUIRED_COLUMNS,
+                    *(name if name in present else f"{value} AS {name}"
+                      for name, value in BACKUP_OPTIONAL_COLUMNS.items()),
+                ])
+                select = f"SELECT {projection} FROM pages ORDER BY rowid"
+                total = 0
+                for page in source.execute(select):
+                    validate_backup_page(page)
+                    total += 1
+            except (sqlite3.Error, ValueError, OSError, SyntaxError, Image.DecompressionBombError) as error:
+                raise InvalidBackup("Choose a readable NoteLens library backup file.") from error
+
+            # Scan and validate the entire snapshot before taking a write lock.
+            # Existing page IDs always keep their current content and revision.
+            with closing(sqlite3.connect(self.path)) as destination, destination:
+                added = destination.executemany("""
+                    INSERT INTO pages (id, title, transcript, png, updated_at, subject, tags, original, original_format)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(id) DO NOTHING
+                """, source.execute(select)).rowcount
+            return added, total - added
 
     def remove(self, page_id: UUID) -> bool:
         with closing(sqlite3.connect(self.path)) as connection, connection:

@@ -755,20 +755,34 @@ summary.disclosure-heading:focus-visible {
   margin: 0.65rem 0.95rem;
 }
 
-#import-dialog {
+#import-dialog,
+#restore-dialog {
   width: min(36rem, calc(100% - 1rem));
 }
 
-#import-form {
+.dialog-form {
   display: grid;
   gap: 0.55rem;
   margin-top: 0.8rem;
 }
 
 #import-files,
-#import-subject {
+#import-subject,
+#restore-file {
   min-width: 0;
   width: 100%;
+}
+
+#restore-file::file-selector-button {
+  min-height: 2.75rem;
+  margin-inline-end: 0.6rem;
+  padding-inline: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 0.55rem;
+  background: var(--soft);
+  color: var(--accent-dark);
+  font: inherit;
+  cursor: pointer;
 }
 
 #import-subject {

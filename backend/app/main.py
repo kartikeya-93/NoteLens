@@ -14,6 +14,7 @@ from typing import Annotated, Literal
 from urllib.parse import urlsplit
 from uuid import UUID
 
+import anyio
 import cv2
 from fastapi import Body, Depends, FastAPI, File, Form, HTTPException, Request, Response, UploadFile
 from fastapi.responses import FileResponse
@@ -22,18 +23,20 @@ from fastapi.staticfiles import StaticFiles
 import numpy as np
 from PIL import Image
 from starlette.background import BackgroundTask
+from starlette.concurrency import run_in_threadpool
 
-from backend.app.pipeline.images import load_photo, rotate_clockwise
+from backend.app.pipeline.images import (
+    MAX_IMAGE_PIXELS, MAX_UPLOAD_BYTES, PHOTO_FORMATS, load_photo, rotate_clockwise, validate_image,
+)
 from backend.app.pipeline.scan import clean_page, scan_page, straighten, validate_corners
-from backend.app.services.library import Library
+from backend.app.services.library import InvalidBackup, Library
 from backend.app.services.ocr import VisionOCR, create_ocr
 from backend.app.services.pdf import export_scans
 from backend.app.services.semantic import search_model
 
 
-MAX_UPLOAD_BYTES = 20 * 1024 * 1024
-MAX_IMAGE_PIXELS = 25_000_000
-PHOTO_FORMATS = ("JPEG", "PNG", "HEIF", "WEBP")
+MAX_BACKUP_BYTES = 1024 ** 3
+BACKUP_MEDIA_TYPE = "application/vnd.sqlite3"
 PHOTO_DOWNLOADS = {
     "JPEG": ("image/jpeg", "jpg"),
     "PNG": ("image/png", "png"),
@@ -131,10 +134,7 @@ def page_title(title: str) -> str:
 def check_png(scan: UploadFile) -> None:
     check_upload_size(scan)
     try:
-        with Image.open(scan.file, formats=("PNG",)) as image:
-            if image.width * image.height > MAX_IMAGE_PIXELS:
-                raise HTTPException(413, "Upload a scan no larger than 25 megapixels.")
-            image.verify()
+        validate_image(scan.file, ("PNG",))
     except Image.DecompressionBombError as error:
         raise HTTPException(413, "Upload a scan no larger than 25 megapixels.") from error
     except (OSError, ValueError, SyntaxError) as error:
@@ -145,11 +145,7 @@ def check_png(scan: UploadFile) -> None:
 def read_original(photo: UploadFile) -> tuple[bytes, str]:
     check_upload_size(photo)
     try:
-        with Image.open(photo.file, formats=PHOTO_FORMATS) as source:
-            if source.width * source.height > MAX_IMAGE_PIXELS:
-                raise Image.DecompressionBombError()
-            source.load()
-            image_format = source.format or ""
+        image_format = validate_image(photo.file, PHOTO_FORMATS, decode=True)
     except Image.DecompressionBombError as error:
         raise HTTPException(413, "Upload a photo no larger than 25 megapixels.") from error
     except (OSError, ValueError, SyntaxError) as error:
@@ -384,9 +380,34 @@ def library_backup(request: Request) -> FileResponse:
         path.unlink(missing_ok=True)
         raise
     return FileResponse(
-        path, filename="notelens-library.sqlite3", media_type="application/vnd.sqlite3",
+        path, filename="notelens-library.sqlite3", media_type=BACKUP_MEDIA_TYPE,
         headers={"Cache-Control": "no-store"}, background=BackgroundTask(path.unlink, missing_ok=True),
     )
+
+
+@app.post("/library/restore")
+async def restore_library(request: Request) -> dict[str, int]:
+    if request.headers.get("Content-Type") != BACKUP_MEDIA_TYPE:
+        raise HTTPException(415, "Choose a NoteLens library backup.")
+    size_message = "Choose a library backup no larger than 1 GiB."
+    content_length = request.headers.get("Content-Length", "")
+    if content_length.isdecimal() and int(content_length) > MAX_BACKUP_BYTES:
+        raise HTTPException(413, size_message)
+
+    with TemporaryDirectory(prefix="notelens-restore-") as directory:
+        path = Path(directory) / "backup.sqlite3"
+        size = 0
+        async with await anyio.open_file(path, "wb") as backup:
+            async for chunk in request.stream():
+                size += len(chunk)
+                if size > MAX_BACKUP_BYTES:
+                    raise HTTPException(413, size_message)
+                await backup.write(chunk)
+        try:
+            added, skipped = await run_in_threadpool(request.app.state.library.restore, path)
+        except InvalidBackup as error:
+            raise HTTPException(400, str(error)) from error
+    return {"added": added, "skipped": skipped}
 
 
 @app.delete("/pages/{page_id}", status_code=204)
