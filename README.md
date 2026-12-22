@@ -126,10 +126,12 @@ Choose **Multiple pages** to build a PDF as you scan. Review the crop and use
 **Choose next photo** add the reviewed page and open the next capture. To
 include recognized text, read and review it before moving on. Choose
 **Finish PDF** after the last page, then reorder pages and download the file.
+You can name the PDF and use **Smaller PDF for sharing** to reduce its size.
 Choose **Start new PDF** after download to clear the draft and start again.
 The draft holds up to 20 scans with a combined limit of 64 MiB. NoteLens
-temporarily keeps the captured photo and PDF draft in your browser so it
-can recover them if the tab reloads. If the phone's camera does not hand
+temporarily keeps the captured photo, PDF draft, and reviewed page in your
+browser. Reloading restores the crop, rotation, appearance, page details, and
+transcript edits. If the phone's camera does not hand
 back the photo, take it in the Camera app and use **Choose photo**.
 
 On localhost or an HTTPS deployment, supporting browsers can install NoteLens
@@ -151,6 +153,10 @@ OpenCV cannot confirm the edges. It applies that crop automatically only when
 multiple views agree and the crop passes the writing check. Scan cleanup uses
 the photo's color channels to retain faint blue and other colored pen strokes
 in the grayscale output.
+Use **Appearance** below the scan to choose **Clean grayscale**, **Color**, or
+**Original tones**. Color brightens the page while keeping colored ink and
+highlights. Original tones applies the crop and rotation to the photo's original
+colors and lighting. Changing appearance keeps your selected crop.
 For formats the browser can't preview,
 such as HEIC on some browsers, NoteLens generates a preview locally on the server.
 Transcript edits stay in place. Save again to update an existing library entry.
@@ -188,6 +194,9 @@ the existing scan after adjusting the crop or rotation.
 Use **Download PDF** on a saved page, or **Export shown pages as PDF** for
 the current search and subject filter. The PDF follows the library's display
 order and fits each scan to an A4 page with portrait or landscape orientation.
+Turn on **Smaller PDFs for sharing** in **Export and backup** to use a more
+compact image when it reduces the file size. The original saved scan stays at
+its current resolution.
 To choose your own order, check pages in the library, move them up or down in
 **PDF selection**, and click **Download selected PDF**. The selection stays in
 place while you change the library search or subject filter.

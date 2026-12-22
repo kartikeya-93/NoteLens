@@ -103,6 +103,19 @@ class PageDetectionTests(unittest.TestCase):
         self.assertIsNotNone(result)
         self.assertLess(np.max(np.linalg.norm(result - corners, axis=1)), 12)
 
+    def test_keeps_full_frame_when_paper_continues_past_a_printed_border(self):
+        photo = np.full((640, 500), 40, dtype=np.uint8)
+        photo[:614, 12:490] = 200
+        cv2.rectangle(photo, (24, 12), (475, 588), 187, 22)
+        cv2.rectangle(photo, (34, 21), (465, 578), 200, -1)
+        cv2.rectangle(photo, (36, 22), (463, 576), 80, 3)
+        cv2.putText(photo, "Notebook", (120, 255), cv2.FONT_HERSHEY_SIMPLEX, 1.5, 60, 3, cv2.LINE_AA)
+
+        result = scan_page(cv2.cvtColor(photo, cv2.COLOR_GRAY2BGR))
+        self.assertIsNone(result.corners)
+        self.assertIsNone(result.suggested_corners)
+        self.assertEqual(result.clean.shape, photo.shape)
+
     def test_joins_page_edges_when_shadows_and_occlusions_break_the_contour(self):
         height, width = 650, 820
         photo = np.full((height, width), 139, dtype=np.uint8)

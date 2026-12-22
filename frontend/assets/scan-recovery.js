@@ -2,6 +2,7 @@ const recoveryStore = "drafts";
 const recoveryLifetime = 24 * 60 * 60 * 1000;
 const cameraRecoveryNotice = document.querySelector("#camera-recovery");
 let recoveryDatabase;
+let photoIsCheckpointed = false;
 
 function readScanSession(key) {
   try {
@@ -82,23 +83,95 @@ function writeScanRecovery(section, value) {
   ));
 }
 
+function rememberSelectedPhoto() {
+  const key = documentPageKey;
+  const capture = photoCaptureId;
+  const record = selectedPhoto?.size <= 20 * 1024 * 1024 ? { photo: selectedPhoto, source: selectedPhotoSource, key, capture } : null;
+  photoIsCheckpointed = !!record;
+  photoCheckpoint = writeScanRecovery("photo", record).then((stored) => {
+    if (photoCaptureId === capture && !stored) photoIsCheckpointed = false;
+    return !!stored && !!record;
+  });
+}
+
+function reviewFields() {
+  return {
+    key: documentPageKey, capture: photoCaptureId, title: pageTitle.value, subject: pageSubject.value, tags: pageTags.value,
+    text: transcriptInput.value, hasTranscript: !transcriptInput.hidden,
+  };
+}
+
+function checkpointReviewedScan() {
+  if (!scanImage || !selectedPhoto || !documentPageKey) return Promise.resolve();
+  if (!photoIsCheckpointed) rememberSelectedPhoto();
+  writeScanSession("review-fields", reviewFields());
+  const reviewed = writeScanRecovery("review", {
+    key: documentPageKey, capture: photoCaptureId,
+    png: scanImage, cleanedPreview: scanThumbnail, originalPreview: scanOriginalPreview,
+    corners: scanCorners, suggestion: suggestedCorners, manualCorners, detectedOutline, rotation, appearance: scanAppearance,
+    reopened: reopenedPage ? { id: reopenedPage.id, updated_at: reopenedPage.updated_at, appearance: scanAppearance } : null,
+  });
+  return Promise.all([photoCheckpoint, reviewed]);
+}
+
+function rememberReviewFields() {
+  if (!scanImage) return;
+  if (photoIsCheckpointed) writeScanSession("review-fields", reviewFields());
+  else checkpointReviewedScan();
+}
+
+function clearReviewedScan() {
+  photoIsCheckpointed = false;
+  writeScanSession("review-fields", null);
+  return Promise.all([writeScanRecovery("photo", null), writeScanRecovery("review", null)]);
+}
+
+function restoreReviewedScan(photo, review) {
+  selectPhoto(photo.photo, { key: photo.key, capture: photo.capture, source: photo.source,
+    scan: false, checkpoint: false, loadPreview: false });
+  photoIsCheckpointed = true;
+  reopenedPage = review.reopened;
+  displayScan(review);
+  manualCorners = review.manualCorners;
+  detectedOutline = review.detectedOutline;
+  rotation = review.rotation;
+  scanAppearance = review.appearance;
+  const fields = readScanSession("review-fields");
+  finishReviewedScan(fields?.capture === photo.capture ? fields : undefined);
+  if (!review.originalPreview) showOriginalPhoto(photo.photo);
+  originalCard.open = window.matchMedia("(min-width: 48rem)").matches;
+  showStatus(status, "Reviewed page recovered.");
+}
+
 document.addEventListener("DOMContentLoaded", async () => {
   scanMode.addEventListener("change", () => writeScanSession("multiple", multipleMode.checked));
-  if (new URLSearchParams(window.location.search).has("rescan")) return;
-
-  if (readScanSession("multiple") === true) {
+  for (const field of [pageTitle, pageSubject, pageTags, transcriptInput]) {
+    field.addEventListener("input", rememberReviewFields);
+  }
+  const rescan = new URLSearchParams(window.location.search).get("rescan");
+  if (!rescan && readScanSession("multiple") === true) {
     multipleMode.checked = true;
     syncScanMode();
   }
-  const [photo, pdf] = await Promise.all([readScanRecovery("photo"), readScanRecovery("pdf")]);
+  const [photo, pdf, review] = await Promise.all([readScanRecovery("photo"), readScanRecovery("pdf"), readScanRecovery("review")]);
+  const hasReview = photo?.capture && review?.capture === photo.capture && review.png instanceof Blob;
+  if (rescan) {
+    if (hasReview && review.reopened?.id === rescan && !selectedPhoto) restoreReviewedScan(photo, review);
+    else reopenOriginal(rescan);
+    return;
+  }
+
   if (pdf && !draftPages.length) restoreScanPdf(pdf);
   if (nativeCamera.files.length) {
     await acceptNativeCameraPhoto();
   } else if (photo && !selectedPhoto && !receivingCameraPhoto) {
-    const review = pdf?.find((page) => page.key === photo.key);
-    selectPhoto(photo.photo, {
-      key: photo.key, source: photo.source, scan: !scanWorkspace.hidden, checkpoint: false, review,
-    });
+    if (hasReview && !review.reopened) restoreReviewedScan(photo, review);
+    else {
+      const draftPage = pdf?.find((page) => page.key === photo.key && page.capture === photo.capture);
+      selectPhoto(photo.photo, { key: photo.key, capture: photo.capture, source: photo.source, scan: !scanWorkspace.hidden,
+        checkpoint: false, review: draftPage });
+      photoIsCheckpointed = !!photo.capture;
+    }
   }
   if (readScanSession("camera") && !receivingCameraPhoto) cameraRecoveryNotice.hidden = false;
 });

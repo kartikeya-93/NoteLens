@@ -3,11 +3,13 @@ const pdfPageOrder = document.querySelector("#pdf-page-order");
 const downloadSelection = document.querySelector("#download-selection");
 const pdfSelectionStatus = document.querySelector("#pdf-selection-status");
 const pdfIncludeText = document.querySelector("#pdf-include-text");
+const libraryPdfCompact = document.querySelector("#library-pdf-compact");
 let selectedPdfPages = [];
 
 function pdfDownloadUrl(path) {
   const url = new URL(path, window.location.origin);
   if (pdfIncludeText.checked) url.searchParams.set("include_text", "true");
+  if (libraryPdfCompact.checked) url.searchParams.set("compact", "true");
   return url.pathname + url.search;
 }
 
@@ -16,11 +18,13 @@ function setPdfDownload(link, path) {
   link.href = pdfDownloadUrl(path);
 }
 
-pdfIncludeText.addEventListener("change", () => {
-  for (const link of document.querySelectorAll("[data-pdf-download]")) {
-    setPdfDownload(link, link.dataset.pdfDownload);
-  }
-});
+for (const option of [pdfIncludeText, libraryPdfCompact]) {
+  option.addEventListener("change", () => {
+    for (const link of document.querySelectorAll("[data-pdf-download]")) {
+      setPdfDownload(link, link.dataset.pdfDownload);
+    }
+  });
+}
 
 function pdfPageSelector(page) {
   const checkbox = document.createElement("input");

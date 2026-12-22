@@ -21,7 +21,9 @@ NEXT_UPDATE = """
     )
 """
 BACKUP_REQUIRED_COLUMNS = ("id", "title", "transcript", "png", "updated_at")
-BACKUP_OPTIONAL_COLUMNS = {"subject": "''", "tags": "''", "original": "NULL", "original_format": "''"}
+BACKUP_OPTIONAL_COLUMNS = {
+    "subject": "''", "tags": "''", "original": "NULL", "original_format": "''", "appearance": "'clean'",
+}
 
 
 class InvalidBackup(ValueError):
@@ -37,6 +39,8 @@ def validate_backup_page(page: sqlite3.Row) -> None:
     if str(UUID(page["id"])) != page["id"] or not page["title"].strip():
         raise ValueError("Invalid page identity")
     datetime.fromisoformat(page["updated_at"])
+    if page["appearance"] not in ("clean", "color", "original"):
+        raise ValueError("Invalid scan appearance")
 
     scan = page["png"]
     if not isinstance(scan, bytes) or not 0 < len(scan) <= MAX_UPLOAD_BYTES:
@@ -79,6 +83,7 @@ class Library:
                     png BLOB NOT NULL,
                     original BLOB,
                     original_format TEXT NOT NULL DEFAULT '',
+                    appearance TEXT NOT NULL DEFAULT 'clean',
                     updated_at TEXT NOT NULL
                 )
             """)
@@ -91,25 +96,28 @@ class Library:
                 connection.execute("ALTER TABLE pages ADD COLUMN original BLOB")
             if "original_format" not in columns:
                 connection.execute("ALTER TABLE pages ADD COLUMN original_format TEXT NOT NULL DEFAULT ''")
+            if "appearance" not in columns:
+                connection.execute("ALTER TABLE pages ADD COLUMN appearance TEXT NOT NULL DEFAULT 'clean'")
             initialize_topics(connection)
 
     def save(
         self, page_id: UUID, title: str, transcript: str, png: bytes,
         subject: str = "", original: tuple[bytes, str] | None = None, *, tags: str | None = None,
+        appearance: str | None = None,
     ) -> None:
         original_bytes, original_format = original if original is not None else (None, "")
         tags = normalized_tags(tags)
         with closing(sqlite3.connect(self.path)) as connection, connection:
             connection.execute(f"""
-                INSERT INTO pages (id, title, subject, transcript, png, original, original_format, tags, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, coalesce(?, ''), strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+                INSERT INTO pages (id, title, subject, transcript, png, original, original_format, tags, appearance, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, coalesce(?, ''), coalesce(?, 'clean'), strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
                 ON CONFLICT(id) DO UPDATE SET title=excluded.title,
                     subject=excluded.subject, transcript=excluded.transcript,
                     png=excluded.png, updated_at={NEXT_UPDATE},
                     original=coalesce(excluded.original, pages.original),
                     original_format=coalesce(nullif(excluded.original_format, ''), pages.original_format),
-                    tags=coalesce(?, pages.tags)
-            """, (str(page_id), title, subject, transcript, png, original_bytes, original_format, tags, tags))
+                    tags=coalesce(?, pages.tags), appearance=coalesce(?, pages.appearance)
+            """, (str(page_id), title, subject, transcript, png, original_bytes, original_format, tags, appearance, tags, appearance))
 
     def update(self, page_id: UUID, title: str, subject: str, transcript: str, *, tags: str | None = None) -> bool:
         with closing(sqlite3.connect(self.path)) as connection, connection:
@@ -202,22 +210,22 @@ class Library:
         with closing(sqlite3.connect(self.path)) as connection:
             connection.row_factory = sqlite3.Row
             row = connection.execute("""
-                SELECT id, title, subject, transcript, tags, original_format, updated_at
+                SELECT id, title, subject, transcript, tags, original_format, updated_at, appearance
                 FROM pages WHERE id = ?
             """, (str(page_id),)).fetchone()
             return None if row is None else dict(row)
 
     def replace_scan(
         self, page_id: UUID, title: str, subject: str, transcript: str, png: bytes, updated_at: str,
-        *, tags: str | None = None,
+        *, tags: str | None = None, appearance: str | None = None,
     ) -> str | None:
         with closing(sqlite3.connect(self.path)) as connection, connection:
             result = connection.execute(f"""
                 UPDATE pages SET title=?, subject=?, transcript=?, png=?, tags=coalesce(?, tags),
-                    updated_at={NEXT_UPDATE}
+                    appearance=coalesce(?, appearance), updated_at={NEXT_UPDATE}
                 WHERE id=? AND updated_at=?
                 RETURNING updated_at
-            """, (title, subject, transcript, png, normalized_tags(tags), str(page_id), updated_at)).fetchone()
+            """, (title, subject, transcript, png, normalized_tags(tags), appearance, str(page_id), updated_at)).fetchone()
             return None if result is None else result[0]
 
     def original(self, page_id: UUID) -> tuple[bytes, str] | None:
@@ -271,8 +279,8 @@ class Library:
             with closing(sqlite3.connect(self.path)) as destination, destination:
                 destination.execute("PRAGMA foreign_keys=ON")
                 added = destination.executemany("""
-                    INSERT INTO pages (id, title, transcript, png, updated_at, subject, tags, original, original_format)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    INSERT INTO pages (id, title, transcript, png, updated_at, subject, tags, original, original_format, appearance)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     ON CONFLICT(id) DO NOTHING
                 """, source.execute(select)).rowcount
                 cards = source.execute(IMAGE_CARD_BACKUP) if has_image_cards else ()

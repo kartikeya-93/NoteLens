@@ -2,6 +2,7 @@
 
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
+from typing import Literal
 
 import cv2
 import numpy as np
@@ -11,6 +12,7 @@ from backend.app.pipeline.border_lines import find_gapped_outline
 
 LARGE_PAGE_FRACTION = 0.20
 PageEstimator = Callable[[NDArray[np.uint8]], list[NDArray[np.float32]]]
+ScanAppearance = Literal["clean", "color", "original"]
 
 
 @dataclass(frozen=True)
@@ -22,6 +24,7 @@ class ScanResult:
 
 def scan_page(
     photo: NDArray[np.uint8], *, corners: ArrayLike | None = None, estimate_page: PageEstimator | None = None,
+    appearance: ScanAppearance = "clean",
 ) -> ScanResult:
     """Clean a BGR photo using supplied corners or automatic page detection."""
     if photo.dtype != np.uint8 or photo.ndim != 3 or photo.shape[2] != 3:
@@ -36,8 +39,17 @@ def scan_page(
     else:
         page_corners = validate_corners(corners, gray.shape)
     page = photo if page_corners is None else straighten(photo, page_corners)
-    page_gray = gray if page_corners is None else straighten(gray, page_corners)
-    return ScanResult(clean=clean_page(page_gray, color=page), corners=page_corners, suggested_corners=suggested_corners)
+    if appearance == "clean":
+        page_gray = gray if page_corners is None else straighten(gray, page_corners)
+        processed = clean_page(page_gray, color=page)
+    elif appearance == "color":
+        color = cv2.cvtColor(page, cv2.COLOR_BGR2YCrCb)
+        luminance = color[:, :, 0]
+        color[:, :, 0] = cv2.addWeighted(clean_page(luminance), 0.75, luminance, 0.25, 0)
+        processed = cv2.cvtColor(color, cv2.COLOR_YCrCb2BGR)
+    else:
+        processed = page
+    return ScanResult(clean=processed, corners=page_corners, suggested_corners=suggested_corners)
 
 
 def validate_corners(corners: ArrayLike, shape: tuple[int, int]) -> NDArray[np.float32]:
@@ -100,7 +112,7 @@ def choose_page_crop(
     original_scale = np.array([width, height], dtype=np.float32) / frame_size
     safe_outline = best is not None and not crop_excludes_ink(preview, best)
     if safe_outline and has_light_paper_edges(preview, best):
-        return best * original_scale, None
+        return (None, None) if paper_reaches_frame(preview, best) else (best * original_scale, None)
 
     bound_page = find_page_by_binding(preview)
     if bound_page is not None and (not safe_outline or completes_outline(best, bound_page)):
@@ -121,6 +133,8 @@ def choose_page_crop(
             if safe_outline or (best is None and not excludes_ink):
                 best = recovered
     if best is None:
+        return None, None
+    if paper_reaches_frame(preview, best):
         return None, None
     original_points = best * original_scale
     return (original_points, None) if safe_outline else (None, original_points)
@@ -298,6 +312,43 @@ def has_light_paper_edges(
     outside_distance = max(6, round(min(preview.shape) * 0.02))
     contrasts = paper_edge_contrasts(preview, points, outside_distance)
     return sum(contrast >= 12 for contrast in contrasts) >= required_edges
+
+
+def paper_reaches_frame(preview: NDArray[np.uint8], points: NDArray[np.float32]) -> bool:
+    """Reject a printed border when the same paper continues to the image edge."""
+    if cv2.contourArea(points) < 0.45 * preview.size:
+        return False
+    width, height = preview.shape[::-1]
+    short_edge = min(width, height)
+    limit = 0.065 * short_edge
+    for start, end in zip(points, np.roll(points, -1, axis=0), strict=True):
+        side = end - start
+        axis = int(np.argmin(np.abs(side)))
+        frame_edge = (width, height)[axis] - 1
+        samples = start + np.linspace(0.20, 0.80, 9)[:, None] * side
+        edge = 0 if samples[:, axis].mean() < frame_edge / 2 else frame_edge
+        if np.max(np.abs(samples[:, axis] - edge)) > limit:
+            continue
+        normal = np.array([-side[1], side[0]]) / np.linalg.norm(side)
+        distance = max(4, round(0.005 * short_edge))
+        near_inside = np.clip(np.rint(samples + normal * distance).astype(int), [0, 0], [width - 1, height - 1])
+        near_outside = np.clip(np.rint(samples - normal * distance).astype(int), [0, 0], [width - 1, height - 1])
+        near_paper = preview[near_inside[:, 1], near_inside[:, 0]].astype(np.int16)
+        near_background = preview[near_outside[:, 1], near_outside[:, 0]].astype(np.int16)
+        inside = np.rint(samples + normal * (0.014 * short_edge)).astype(int)
+        inside = np.clip(inside, [0, 0], [width - 1, height - 1])
+        outside = np.clip(np.rint(samples).astype(int), [0, 0], [width - 1, height - 1])
+        outside[:, axis] = 2 if edge == 0 else edge - 2
+        exterior = preview[outside[:, 1], outside[:, 0]].astype(np.int16)
+        interior = preview[inside[:, 1], inside[:, 0]].astype(np.int16)
+        # A real paper edge can have a small local step into the background.
+        # A narrow printed mark differs from both the paper and the frame edge.
+        actual_edge = (np.abs(near_paper - near_background) > 13) & (np.abs(near_background - exterior) <= 18)
+        if np.count_nonzero(actual_edge) >= 5:
+            continue
+        if np.count_nonzero((interior >= 125) & (np.abs(exterior - interior) <= 23)) >= 7:
+            return True
+    return False
 
 
 def find_spiral_page(preview: NDArray[np.uint8]) -> NDArray[np.float32] | None:

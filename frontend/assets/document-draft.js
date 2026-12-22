@@ -2,6 +2,9 @@ const openDraft = document.querySelector("#open-draft");
 const draftDialog = document.querySelector("#draft-dialog");
 const draftList = document.querySelector("#draft-pages");
 const draftOptions = document.querySelector("#draft-include-text");
+const draftCompact = document.querySelector("#draft-compact");
+const draftName = document.querySelector("#draft-name");
+const singlePdfCompact = document.querySelector("#single-pdf-compact");
 const draftStatus = document.querySelector("#draft-status");
 const closeDraft = document.querySelector("#close-draft");
 const downloadDraft = document.querySelector("#download-draft");
@@ -13,6 +16,13 @@ const maxDraftPages = 20;
 const maxDraftBytes = 64 * 1024 * 1024;
 let excludedPhoto = null;
 let draftCheckpoint = Promise.resolve();
+
+draftName.value = readScanSession("draft-name") ?? "";
+draftName.addEventListener("input", () => writeScanSession("draft-name", draftName.value));
+draftOptions.checked = readScanSession("draft-text") ?? true;
+draftCompact.checked = readScanSession("draft-compact") ?? false;
+draftOptions.addEventListener("change", () => writeScanSession("draft-text", draftOptions.checked));
+draftCompact.addEventListener("change", () => writeScanSession("draft-compact", draftCompact.checked));
 
 function currentDocumentPageNumber() {
   const index = draftPages.findIndex((page) => page.key === documentPageKey);
@@ -101,12 +111,14 @@ function restoreScanPdf(pages) {
 function currentScan() {
   return {
     key: documentPageKey,
+    capture: photoCaptureId,
     title: pageTitle.value.trim() || "Untitled scan",
     text: transcriptInput.value,
     scan: scanImage,
     thumbnail: scanThumbnail,
     corners: manualCorners,
     rotation,
+    appearance: scanAppearance,
   };
 }
 
@@ -173,20 +185,27 @@ newDraft.addEventListener("click", () => {
   newDraft.hidden = true;
   showStatus(draftStatus, "");
   draftDialog.close();
-  writeScanRecovery("photo", null);
+  draftName.value = "";
+  writeScanSession("draft-name", null);
+  clearReviewedScan();
   resetPhotoSelection();
   renderDraft();
   document.querySelector("#open-camera").focus();
 });
 
-async function downloadScanPdf(pages, includeText, name) {
+function pdfFileName(title, fallback) {
+  const stem = title.trim().replace(/\.pdf$/i, "").replace(/[\\/:*?"<>|]/g, "-").trim();
+  return `${stem || fallback}.pdf`;
+}
+
+async function downloadScanPdf(pages, { includeText, compact, name }) {
   const body = new FormData();
   for (const page of pages) {
     body.append("scans", page.scan, "scan.png");
     if (includeText) body.append("transcripts", page.text);
   }
   const response = await upload(
-    `/scan/document.pdf?include_text=${includeText}`, body, undefined, "The PDF could not be downloaded.",
+    `/scan/document.pdf?include_text=${includeText}&compact=${compact}`, body, undefined, "The PDF could not be downloaded.",
   );
   const url = URL.createObjectURL(await response.blob());
   const link = document.createElement("a");
@@ -201,11 +220,15 @@ downloadDraft.addEventListener("click", async () => {
 
   draftList.inert = true;
   draftOptions.disabled = true;
+  draftCompact.disabled = true;
+  draftName.disabled = true;
   downloadDraft.disabled = true;
   newDraft.disabled = true;
   showStatus(draftStatus, "Preparing PDF…");
   try {
-    await downloadScanPdf(draftPages, draftOptions.checked, "notelens-document.pdf");
+    await downloadScanPdf(draftPages, {
+      includeText: draftOptions.checked, compact: draftCompact.checked, name: pdfFileName(draftName.value, "notelens-document"),
+    });
     newDraft.hidden = false;
     showStatus(draftStatus, "PDF ready.");
   } catch (error) {
@@ -213,6 +236,8 @@ downloadDraft.addEventListener("click", async () => {
   } finally {
     draftList.inert = false;
     draftOptions.disabled = false;
+    draftCompact.disabled = false;
+    draftName.disabled = false;
     downloadDraft.disabled = false;
     newDraft.disabled = false;
   }
@@ -223,7 +248,9 @@ downloadSinglePdf.addEventListener("click", async () => {
   const page = currentScan();
   downloadSinglePdf.disabled = true;
   try {
-    await downloadScanPdf([page], Boolean(page.text.trim()), "notelens-page.pdf");
+    await downloadScanPdf([page], {
+      includeText: Boolean(page.text.trim()), compact: singlePdfCompact.checked, name: pdfFileName(page.title, "notelens-page"),
+    });
     if (page.scan === scanImage) showStatus(status, "PDF ready.");
   } catch (error) {
     if (page.scan === scanImage) showStatus(status, error.message, true);

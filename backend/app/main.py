@@ -26,9 +26,9 @@ from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
 
 from backend.app.pipeline.images import (
-    MAX_IMAGE_PIXELS, MAX_UPLOAD_BYTES, PHOTO_FORMATS, load_photo, rotate_clockwise, validate_image,
+    MAX_IMAGE_PIXELS, MAX_UPLOAD_BYTES, PHOTO_FORMATS, encode_scan_png, load_photo, rotate_clockwise, validate_image,
 )
-from backend.app.pipeline.scan import clean_page, scan_page, straighten, validate_corners
+from backend.app.pipeline.scan import ScanAppearance, clean_page, scan_page, straighten, validate_corners
 from backend.app.revision_routes import router as revision_router
 from backend.app.services.library import InvalidBackup, Library
 from backend.app.services.ocr import VisionOCR, create_ocr
@@ -232,6 +232,7 @@ def create_scan(
     corners: Annotated[str | None, Form(max_length=320, description="Four normalized corner pairs in clockwise order")] = None,
     rotation: Annotated[int, Form(ge=0, le=270, multiple_of=90)] = 0,
     previews: Annotated[bool, Form()] = False,
+    appearance: Annotated[ScanAppearance, Form()] = "clean",
 ) -> Response:
     """Clean an uploaded notebook photo and return the scan as a PNG."""
     rgb = decode_upload(photo)
@@ -241,13 +242,13 @@ def create_scan(
         points = None if corners is None else photo_corners(corners, rgb)
         reader = request.app.state.ocr
         estimate_page = reader.estimate_page_corners if isinstance(reader, VisionOCR) else None
-        result = scan_page(cv2.cvtColor(np.asarray(rgb), cv2.COLOR_RGB2BGR), corners=points, estimate_page=estimate_page)
+        result = scan_page(cv2.cvtColor(np.asarray(rgb), cv2.COLOR_RGB2BGR), corners=points,
+                           estimate_page=estimate_page, appearance=appearance)
     except (ValueError, TypeError, OverflowError) as error:
         raise HTTPException(422, str(error)) from error
 
-    png = BytesIO()
-    cleaned = rotate_clockwise(Image.fromarray(result.clean), rotation)
-    cleaned.save(png, format="PNG")
+    pixels = result.clean if result.clean.ndim == 2 else cv2.cvtColor(result.clean, cv2.COLOR_BGR2RGB)
+    png, cleaned = encode_scan_png(rotate_clockwise(Image.fromarray(pixels), rotation))
     headers = {"X-Page-Detected": "true" if corners is None and result.corners is not None else "false"}
     if result.corners is not None:
         relative = np.clip(result.corners / frame, 0, 1)
@@ -337,11 +338,13 @@ def save_page(
     transcript: Annotated[str, Form(max_length=100_000)] = "",
     subject: Annotated[str, Form(max_length=100)] = "",
     original: UploadFile | None = None,
+    appearance: Annotated[ScanAppearance | None, Form()] = None,
 ) -> Response:
     title = page_title(title)
     check_png(scan)
     source = read_original(original) if original is not None else None
-    request.app.state.library.save(page_id, title, transcript, scan.file.read(), subject.strip(), source, tags=tags)
+    request.app.state.library.save(page_id, title, transcript, scan.file.read(), subject.strip(), source,
+                                   tags=tags, appearance=appearance)
     return Response(status_code=204)
 
 
@@ -388,11 +391,12 @@ def replace_saved_scan(
     tags: Annotated[str | None, Depends(submitted_tags)],
     transcript: Annotated[str, Form(max_length=100_000)] = "",
     subject: Annotated[str, Form(max_length=100)] = "",
+    appearance: Annotated[ScanAppearance | None, Form()] = None,
 ) -> dict[str, str]:
     title = page_title(title)
     check_png(scan)
     revision = request.app.state.library.replace_scan(
-        page_id, title, subject.strip(), transcript, scan.file.read(), updated_at, tags=tags,
+        page_id, title, subject.strip(), transcript, scan.file.read(), updated_at, tags=tags, appearance=appearance,
     )
     if revision is None:
         raise HTTPException(409, "The saved page changed or was removed. Reopen it from the library.")
@@ -493,6 +497,7 @@ def scanned_document_pdf(
     scans: Annotated[list[UploadFile], File(min_length=1, max_length=MAX_DOCUMENT_PAGES)],
     transcripts: Annotated[list[str] | None, Form()] = None,
     include_text: bool = False,
+    compact: bool = False,
 ) -> Response:
     if sum(scan.size or 0 for scan in scans) > MAX_DOCUMENT_BYTES:
         raise HTTPException(413, "Keep the PDF's scans under 64 MiB in total.")
@@ -503,16 +508,16 @@ def scanned_document_pdf(
         check_png(scan)
     pages = ((scan.file.read(), text) for scan, text in zip(scans, texts, strict=True))
     try:
-        return pdf_attachment(export_scans(pages, include_text=include_text), "notelens-document.pdf")
+        return pdf_attachment(export_scans(pages, include_text=include_text, compact=compact), "notelens-document.pdf")
     except (OSError, ValueError) as error:
         raise HTTPException(400, "One of the scans could not be included in the PDF.") from error
 
 
 @app.get("/pages/{page_id}/pdf")
-def page_pdf(request: Request, page_id: UUID, include_text: bool = False) -> Response:
+def page_pdf(request: Request, page_id: UUID, include_text: bool = False, compact: bool = False) -> Response:
     library = request.app.state.library
     with closing(library.ordered_pdf_pages([str(page_id)])) as scans:
-        pdf = export_scans(scans, include_text=include_text)
+        pdf = export_scans(scans, include_text=include_text, compact=compact)
     if pdf is None:
         raise HTTPException(404, "Page not found.")
     return pdf_attachment(pdf, "notelens-page.pdf")
@@ -520,14 +525,14 @@ def page_pdf(request: Request, page_id: UUID, include_text: bool = False) -> Res
 
 @app.post("/library/selection.pdf")
 def selected_pages_pdf(
-    request: Request, page_ids: Annotated[list[UUID], Body(min_length=1)], include_text: bool = False,
+    request: Request, page_ids: Annotated[list[UUID], Body(min_length=1)], include_text: bool = False, compact: bool = False,
 ) -> Response:
     if len(set(page_ids)) != len(page_ids):
         raise HTTPException(422, "Select each page once.")
     library = request.app.state.library
     try:
         with closing(library.ordered_pdf_pages([str(page_id) for page_id in page_ids], require_all=True)) as scans:
-            return pdf_attachment(export_scans(scans, include_text=include_text), "notelens-selection.pdf")
+            return pdf_attachment(export_scans(scans, include_text=include_text, compact=compact), "notelens-selection.pdf")
     except KeyError as error:
         raise HTTPException(404, "A selected page was removed. Refresh your selection and try again.") from error
 
@@ -535,7 +540,7 @@ def selected_pages_pdf(
 @app.get("/library.pdf")
 def library_pdf(
     request: Request, q: str = "", subject: str = "", mode: Literal["keyword", "meaning"] = "keyword",
-    include_text: bool = False, tag: str = "",
+    include_text: bool = False, tag: str = "", compact: bool = False,
 ) -> Response:
     library = request.app.state.library
     if mode == "meaning" and q.strip():
@@ -544,4 +549,4 @@ def library_pdf(
     else:
         images = library.matching_pdf_pages(q.strip(), subject.strip(), tag)
     with closing(images) as scans:
-        return pdf_attachment(export_scans(scans, include_text=include_text), "notelens-library.pdf")
+        return pdf_attachment(export_scans(scans, include_text=include_text, compact=compact), "notelens-library.pdf")

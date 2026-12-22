@@ -9,6 +9,7 @@ from textwrap import TextWrapper
 from threading import Lock
 import unicodedata
 
+from PIL import Image
 from reportlab.lib.pagesizes import A4, landscape
 from reportlab.lib.utils import ImageReader
 from reportlab.pdfbase import pdfmetrics
@@ -52,13 +53,30 @@ def draw_transcript(
     document.drawText(text)
 
 
-def export_scans(scans: Iterable[tuple[bytes, str]], *, include_text: bool = False) -> bytes | None:
+def export_scans(scans: Iterable[tuple[bytes, str]], *, include_text: bool = False, compact: bool = False) -> bytes | None:
     # A shared TrueType font can be subsetted by only one export at a time.
     with TEXT_EXPORT_LOCK if include_text else nullcontext():
-        return render_scans(scans, include_text)
+        return render_scans(scans, include_text, compact)
 
 
-def render_scans(scans: Iterable[tuple[bytes, str]], include_text: bool) -> bytes | None:
+def pdf_image(scan: bytes, compact: bool) -> ImageReader:
+    if compact:
+        with Image.open(BytesIO(scan)) as source:
+            if "A" in source.getbands() or "transparency" in source.info:
+                white = Image.new("RGBA", source.size, "white")
+                reduced = Image.alpha_composite(white, source.convert("RGBA")).convert("RGB")
+            else:
+                reduced = source.convert("L" if source.mode in ("1", "L") else "RGB")
+            reduced.thumbnail((1800, 1800), Image.Resampling.LANCZOS)
+            packed = BytesIO()
+            reduced.save(packed, format="JPEG", quality=83, optimize=True)
+        if packed.tell() < len(scan):
+            packed.seek(0)
+            return ImageReader(packed)
+    return ImageReader(BytesIO(scan))
+
+
+def render_scans(scans: Iterable[tuple[bytes, str]], include_text: bool, compact: bool) -> bytes | None:
     output = BytesIO()
     document = canvas.Canvas(output, pagesize=A4, pageCompression=1)
     document.setTitle("NoteLens scans")
@@ -66,7 +84,7 @@ def render_scans(scans: Iterable[tuple[bytes, str]], include_text: bool) -> byte
     has_pages = False
 
     for scan, transcript in scans:
-        image = ImageReader(BytesIO(scan))
+        image = pdf_image(scan, compact)
         width, height = image.getSize()
         page_width, page_height = landscape(A4) if width > height else A4
         scale = min((page_width - 2 * margin) / width, (page_height - 2 * margin) / height)

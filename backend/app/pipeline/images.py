@@ -1,5 +1,7 @@
 """Decode camera photos for the scan pipeline."""
 
+from io import BytesIO
+from math import sqrt
 from pathlib import Path
 from typing import BinaryIO
 
@@ -22,6 +24,23 @@ CLOCKWISE_ROTATIONS = {
 
 def rotate_clockwise(image: Image.Image, degrees: int) -> Image.Image:
     return image if degrees == 0 else image.transpose(CLOCKWISE_ROTATIONS[degrees])
+
+
+def encode_scan_png(image: Image.Image) -> tuple[BytesIO, Image.Image]:
+    """Keep generated scans within the limits used by storage, OCR, and PDF export."""
+    def fit_pixels(maximum: int) -> Image.Image:
+        scale = min(1, sqrt(maximum / (image.width * image.height)))
+        size = (max(1, int(image.width * scale)), max(1, int(image.height * scale)))
+        return image if size == image.size else image.resize(size, Image.Resampling.LANCZOS)
+
+    bounded = fit_pixels(MAX_IMAGE_PIXELS)
+    result = BytesIO()
+    bounded.save(result, format="PNG")
+    if result.tell() > MAX_UPLOAD_BYTES:
+        bounded = fit_pixels(MAX_UPLOAD_BYTES // 4)
+        result = BytesIO()
+        bounded.save(result, format="PNG")
+    return result, bounded
 
 
 def validate_image(source: BinaryIO, formats: tuple[str, ...], *, decode: bool = False) -> str:

@@ -243,6 +243,27 @@ h2 {
   cursor: default;
 }
 
+.scan-appearance {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  color: var(--muted);
+  font-size: 0.875rem;
+  font-weight: 650;
+}
+
+.scan-appearance :is(select, input) {
+  min-width: 0;
+  max-width: 100%;
+  min-height: 2.75rem;
+  padding: 0.45rem 0.6rem;
+  border: 1px solid #a5b3cc;
+  border-radius: 0.55rem;
+  background: var(--surface);
+  color: #17243a;
+}
+
 /* Home */
 .home-intro {
   padding: clamp(1.25rem, 5vw, 3.75rem);
@@ -1055,6 +1076,36 @@ summary.disclosure-heading:focus-visible {
 #library-pages summary {
   cursor: pointer;
   font-weight: 650;
+}
+
+.library-page-reading {
+  display: grid;
+  grid-template-columns: clamp(5rem, 25vw, 8rem) minmax(0, 1fr);
+  align-items: start;
+  gap: 0.8rem;
+  margin-block: 0.65rem;
+}
+
+.library-page-reading .download {
+  display: grid;
+  gap: 0.25rem;
+  font-size: 0.8rem;
+}
+
+.library-page-reading img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 3 / 4;
+  max-height: 9.5rem;
+  object-fit: contain;
+  border: 1px solid var(--border);
+  border-radius: 0.4rem;
+  background: var(--soft);
+}
+
+.library-page-reading p {
+  margin: 0;
+  overflow-wrap: anywhere;
 }
 
 #library-pages p {

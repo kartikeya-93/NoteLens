@@ -27,6 +27,8 @@ const documentReviewActions = document.querySelector("#document-review-actions")
 const chooseNextPhoto = document.querySelector("#choose-next-photo");
 const retakePhoto = document.querySelector("#retake-photo");
 const downloadSinglePdf = document.querySelector("#download-single-pdf");
+const singlePdfOptions = document.querySelector("#single-pdf-options");
+const scanAppearanceControl = document.querySelector("#scan-appearance");
 const importPhotosButton = document.querySelector("#open-import");
 const download = document.querySelector("#download");
 const readText = document.querySelector("#read-text");
@@ -65,6 +67,7 @@ const exportLibrary = document.querySelector("#export-library");
 let selectedPhoto = null;
 let selectedPhotoSource = "photo";
 let documentPageKey = null;
+let photoCaptureId = null;
 let replacePhotoOnPick = false;
 let openingPhotoPicker = false;
 let originalUrl = null;
@@ -72,6 +75,8 @@ let scanUrl = null;
 let cleanedUrl = null;
 let scanImage = null;
 let scanThumbnail = null;
+let scanOriginalPreview = null;
+let scanAppearance = "clean";
 let photoCheckpoint = Promise.resolve();
 let activeScan = null;
 let activeOcr = null;
@@ -143,6 +148,7 @@ function syncScanMode() {
   chooseNextPhoto.hidden = !multiple;
   retakePhoto.hidden = !multiple;
   downloadSinglePdf.hidden = multiple;
+  singlePdfOptions.hidden = multiple;
   document.dispatchEvent(new Event("notelens:scan-change"));
 }
 
@@ -186,6 +192,10 @@ function clearScan() {
   cleanedUrl = null;
   scanImage = null;
   scanThumbnail = null;
+  scanOriginalPreview = null;
+  scanAppearance = "clean";
+  scanAppearanceControl.value = scanAppearance;
+  scanAppearanceControl.disabled = false;
   scanCorners = null;
   suggestedCorners = null;
   detectedOutline = null;
@@ -275,11 +285,11 @@ function drawOriginalOutline() {
 new ResizeObserver(drawOriginalOutline).observe(original);
 originalCard.addEventListener("toggle", drawOriginalOutline);
 
-function displayScan({ png, headers, originalPreview, cleanedPreview }, automatic = false) {
+function displayScan({ png, corners, suggestion, originalPreview, cleanedPreview }, automatic = false) {
   scanImage = png;
   scanThumbnail = cleanedPreview || png;
-  scanCorners = JSON.parse(headers.get("X-Page-Corners") || "null");
-  suggestedCorners = JSON.parse(headers.get("X-Page-Crop-Suggestion") || "null");
+  scanCorners = corners;
+  suggestedCorners = suggestion;
   if (automatic) detectedOutline = suggestedCorners || (usesPageCrop(scanCorners) ? scanCorners : null);
   if (scanUrl) URL.revokeObjectURL(scanUrl);
   if (cleanedUrl) URL.revokeObjectURL(cleanedUrl);
@@ -290,6 +300,7 @@ function displayScan({ png, headers, originalPreview, cleanedPreview }, automati
   cleanedCard.hidden = false;
   download.href = scanUrl;
   if (originalPreview) {
+    scanOriginalPreview = originalPreview;
     activePreview?.abort();
     activePreview = null;
     showOriginalPhoto(originalPreview);
@@ -305,15 +316,21 @@ function displayScan({ png, headers, originalPreview, cleanedPreview }, automati
   drawOriginalOutline();
 }
 
-async function requestScan(photo, corners, angle, signal, previews = false) {
+async function requestScan(photo, corners, angle, signal, previews = false, appearance = "clean") {
   const body = new FormData();
   body.append("photo", photo);
   body.append("rotation", angle);
+  if (appearance !== "clean") body.append("appearance", appearance);
   if (previews) body.append("previews", "true");
   if (corners) body.append("corners", JSON.stringify(corners));
   const response = await upload("/scan", body, signal, "The scan failed. Try again.");
-  if (!previews || !response.headers.get("content-type")?.startsWith("multipart/form-data")) {
-    return { png: await response.blob(), headers: response.headers };
+  const headers = response.headers;
+  const outline = {
+    corners: JSON.parse(headers.get("X-Page-Corners") || "null"),
+    suggestion: JSON.parse(headers.get("X-Page-Crop-Suggestion") || "null"),
+  };
+  if (!previews || !headers.get("content-type")?.startsWith("multipart/form-data")) {
+    return { png: await response.blob(), headers, ...outline };
   }
   const files = await response.formData();
   const png = files.get("scan");
@@ -322,7 +339,7 @@ async function requestScan(photo, corners, angle, signal, previews = false) {
   if (!(png instanceof Blob) || !(originalPreview instanceof Blob) || !(cleanedPreview instanceof Blob)) {
     throw new Error("The scan result was incomplete. Try scanning the photo again.");
   }
-  return { png, originalPreview, cleanedPreview, headers: response.headers };
+  return { png, originalPreview, cleanedPreview, headers, ...outline };
 }
 
 function resetPhotoSelection() {
@@ -336,6 +353,7 @@ function resetPhotoSelection() {
   reopenedPage = null;
   selectedPhoto = null;
   documentPageKey = null;
+  photoCaptureId = null;
   photoCheckpoint = Promise.resolve();
   if (originalUrl) URL.revokeObjectURL(originalUrl);
   originalUrl = null;
@@ -349,7 +367,7 @@ function resetPhotoSelection() {
 }
 
 function selectPhoto(photo, {
-  source = "photo", replace = false, scan = multipleMode.checked, key, checkpoint = true, review,
+  source = "photo", replace = false, scan = multipleMode.checked, key, capture, checkpoint = true, review, loadPreview = true,
 } = {}) {
   if (!photo) return;
 
@@ -359,20 +377,19 @@ function selectPhoto(photo, {
   selectedPhoto = photo;
   selectedPhotoSource = source;
   documentPageKey = pageKey;
+  photoCaptureId = capture ?? createPageId();
   filename.textContent = photo.name;
   originalCard.hidden = false;
   originalCard.open = true;
   original.hidden = true;
   originalPlaceholder.hidden = false;
   originalPlaceholder.textContent = "Loading preview…";
-  if (checkpoint) {
-    const recoveryFile = photo.size <= 20 * 1024 * 1024 ? { photo, source, key: pageKey } : null;
-    photoCheckpoint = writeScanRecovery("photo", recoveryFile);
-  }
+  photoIsCheckpointed = false;
+  if (checkpoint) rememberSelectedPhoto();
   scanButton.hidden = false;
   scanButton.disabled = false;
   if (scan) scanSelectedPhoto(review);
-  else photoCheckpoint.then(() => {
+  else if (loadPreview) photoCheckpoint.then(() => {
     if (selectedPhoto === photo && !activeScan && !scanImage) loadPhotoPreview();
   });
 }
@@ -462,9 +479,8 @@ async function scanSelectedPhoto(review) {
   if (!selectedPhoto || activeScan) return;
 
   const photo = selectedPhoto;
-  const priorPage = reopenedPage && (pageId ? {
-    ...reopenedPage, title: pageTitle.value, subject: pageSubject.value, tags: pageTags.value, transcript: transcriptInput.value,
-  } : reopenedPage);
+  const prior = pageId ? reviewFields() : reopenedPage && { ...reopenedPage, text: reopenedPage.transcript };
+  const appearance = review?.appearance ?? (pageId ? scanAppearance : reopenedPage?.appearance) ?? "clean";
   const controller = new AbortController();
   activeScan = controller;
   scanButton.disabled = true;
@@ -474,31 +490,16 @@ async function scanSelectedPhoto(review) {
   try {
     await photoCheckpoint;
     if (activeScan !== controller) return;
-    const result = await requestScan(photo, review?.corners ?? null, review?.rotation ?? 0, controller.signal, true);
+    const result = await requestScan(photo, review?.corners ?? null, review?.rotation ?? 0, controller.signal, true, appearance);
     if (activeScan !== controller) return;
     displayScan(result, !review?.corners);
     manualCorners = review?.corners ?? null;
     rotation = review?.rotation ?? 0;
-    pageId = priorPage?.id ?? documentPageKey;
-    const stem = photo.name.replace(/\.[^.]+$/, "") || "notelens";
-    download.download = `${stem}-clean.png`;
-    download.hidden = false;
-    readText.hidden = false;
-    pageTitle.value = priorPage?.title ?? review?.title ?? stem.slice(0, 160);
-    if (priorPage) {
-      pageSubject.value = priorPage.subject;
-      pageTags.value = priorPage.tags ?? "";
-      savePage.querySelector("button").textContent = "Update saved page";
-    }
-    const priorText = priorPage?.transcript ?? review?.text;
-    if (priorText) {
-      transcript.hidden = false;
-      showTranscript(priorText);
-      showStatus(ocrStatus, "Reviewed text loaded.");
-    }
-    saveShortcut.textContent = priorPage ? "Update saved page" : "Save to library";
-    syncScanMode();
+    scanAppearance = appearance;
+    finishReviewedScan(prior ?? review);
     if (!result.originalPreview && !originalUrl) showOriginalPhoto(photo);
+    await checkpointReviewedScan();
+    if (activeScan !== controller) return;
     if (review) showStatus(status, "Reviewed page recovered.");
     else if (suggestedCorners) showStatus(status, "Full photo kept. Review the crop to include all your writing.");
     else if (scanCorners) showStatus(status, "Page cropped and straightened.");
@@ -515,19 +516,43 @@ async function scanSelectedPhoto(review) {
   }
 }
 
-rotateScan.addEventListener("click", async () => {
+function finishReviewedScan(fields) {
+  pageId = reopenedPage?.id ?? documentPageKey;
+  const stem = selectedPhoto.name.replace(/\.[^.]+$/, "") || "notelens";
+  download.download = `${stem}-scan.png`;
+  download.hidden = false;
+  scanAppearanceControl.value = scanAppearance;
+  readText.hidden = false;
+  pageTitle.value = fields?.title ?? stem.slice(0, 160);
+  pageSubject.value = fields?.subject ?? "";
+  pageTags.value = fields?.tags ?? "";
+  const saveLabel = reopenedPage ? "Update saved page" : "Save to library";
+  saveShortcut.textContent = saveLabel;
+  savePage.querySelector("button").textContent = saveLabel;
+  if (fields?.text || fields?.hasTranscript) {
+    transcript.hidden = false;
+    showTranscript(fields.text ?? "");
+    showStatus(ocrStatus, "Reviewed text loaded.");
+  }
+  syncScanMode();
+}
+
+async function changeScanPresentation(angle, appearance, progress, confirmation) {
   if (activeScan || activeOcr || !scanImage) return;
   const controller = new AbortController();
-  const nextRotation = (rotation + 90) % 360;
   activeScan = controller;
   rotateScan.disabled = true;
-  showStatus(status, "Rotating scan…");
+  scanAppearanceControl.disabled = true;
+  showStatus(status, progress);
   try {
-    const result = await requestScan(selectedPhoto, manualCorners, nextRotation, controller.signal, true);
+    const result = await requestScan(selectedPhoto, scanCorners || fullFrameCorners, angle, controller.signal, true, appearance);
     if (activeScan !== controller) return;
-    displayScan(result);
-    rotation = nextRotation;
-    showStatus(status, "Scan rotated right.");
+    displayScan({ ...result, corners: scanCorners, suggestion: suggestedCorners });
+    rotation = angle;
+    scanAppearance = appearance;
+    await checkpointReviewedScan();
+    if (activeScan !== controller) return;
+    showStatus(status, confirmation);
     showStatus(saveStatus, "");
   } catch (error) {
     if (activeScan === controller) showStatus(status, error.message, true);
@@ -535,8 +560,23 @@ rotateScan.addEventListener("click", async () => {
     if (activeScan === controller) {
       activeScan = null;
       rotateScan.disabled = false;
+      scanAppearanceControl.disabled = false;
+      scanAppearanceControl.value = scanAppearance;
     }
   }
+}
+
+rotateScan.addEventListener("click", () => changeScanPresentation(
+  (rotation + 90) % 360, scanAppearance, "Rotating scan…", "Scan rotated right.",
+));
+scanAppearanceControl.addEventListener("change", () => {
+  const appearance = scanAppearanceControl.value;
+  if (appearance === scanAppearance) return;
+  if (activeScan || activeOcr) {
+    scanAppearanceControl.value = scanAppearance;
+    return;
+  }
+  changeScanPresentation(rotation, appearance, "Updating appearance…", "Scan appearance updated.");
 });
 
 function drawCrop() {
@@ -607,10 +647,12 @@ async function applyPageCorners(points, confirmation) {
   cropHandles.forEach((handle) => { handle.disabled = true; });
   showStatus(message, "Updating scan…");
   try {
-    const result = await requestScan(selectedPhoto, points, rotation, controller.signal, true);
+    const result = await requestScan(selectedPhoto, points, rotation, controller.signal, true, scanAppearance);
     if (activeScan !== controller) return;
     manualCorners = points;
     displayScan(result);
+    await checkpointReviewedScan();
+    if (activeScan !== controller) return;
     showStatus(status, confirmation);
     showStatus(saveStatus, "");
     if (cropDialog.open) cropDialog.close();
@@ -688,6 +730,7 @@ async function recognizeText(source) {
       showStatus(readingStatus, text.trim() ? "" : `No text was found in the ${sourceName}.`);
     } else {
       showTranscript(text);
+      rememberReviewFields();
       showStatus(readingStatus, text ? "Review and edit the text below." : "You can type a transcript below.");
     }
   } catch (error) {
@@ -709,6 +752,7 @@ readOriginal.addEventListener("click", () => recognizeText("original"));
 readUncleanedCrop.addEventListener("click", () => recognizeText("crop"));
 useOriginalReading.addEventListener("click", () => {
   showTranscript(originalReadingText.value);
+  rememberReviewFields();
   showStatus(ocrStatus, "Transcript replaced with the alternate reading.");
   showStatus(saveStatus, "");
   transcriptInput.focus();
@@ -820,7 +864,18 @@ async function refreshLibrary(expandedId) {
       link.href = `/pages/${page.id}/image`;
       link.target = "_blank";
       link.rel = "noopener";
-      link.textContent = "Open scan PNG";
+      const thumbnail = document.createElement("img");
+      thumbnail.alt = "";
+      thumbnail.decoding = "async";
+      const loadThumbnail = () => {
+        if (details.open && !thumbnail.hasAttribute("src")) thumbnail.src = `/revision/pages/${page.id}/preview?small=true`;
+      };
+      details.addEventListener("toggle", loadThumbnail);
+      loadThumbnail();
+      link.append(thumbnail, "Open scan PNG");
+      const reading = document.createElement("div");
+      reading.className = "library-page-reading";
+      reading.append(link, text);
       const pdf = document.createElement("a");
       pdf.className = "download";
       setPdfDownload(pdf, `/pages/${page.id}/pdf`);
@@ -833,7 +888,7 @@ async function refreshLibrary(expandedId) {
       recall.type = "button";
       recall.textContent = "Hide & Recall";
       recall.addEventListener("click", () => openHideRecall(page));
-      exports.append(recall, link, pdf);
+      exports.append(recall, pdf);
       if (page.original_format) {
         const originalPhoto = document.createElement("a");
         originalPhoto.className = "download";
@@ -869,7 +924,7 @@ async function refreshLibrary(expandedId) {
         }
         details.append(tagList);
       }
-      details.append(text, exports, editPage(page));
+      details.append(reading, exports, editPage(page));
       item.append(pdfPageSelector(page), details);
       libraryPages.append(item);
     }
@@ -888,12 +943,15 @@ savePage.addEventListener("submit", async (event) => {
 
   const id = pageId;
   const previous = reopenedPage;
+  const submitted = reviewFields();
+  const submittedScan = scanImage;
   const button = savePage.querySelector("button");
   const body = new FormData(savePage);
   body.append("scan", scanImage, "scan.png");
   if (previous) body.append("updated_at", previous.updated_at);
   else body.append("original", selectedPhoto);
   body.append("transcript", transcriptInput.value);
+  body.append("appearance", scanAppearance);
   button.disabled = true;
   showStatus(saveStatus, "Saving page…");
   try {
@@ -902,8 +960,11 @@ savePage.addEventListener("submit", async (event) => {
     const saved = previous ? await response.json() : null;
     if (id === pageId) {
       if (saved) reopenedPage.updated_at = saved.updated_at;
-      if (!previous) writeScanRecovery("photo", null);
-      showStatus(saveStatus, "Saved to library.");
+      const unchanged = submittedScan === scanImage && JSON.stringify(submitted) === JSON.stringify(reviewFields());
+      if (unchanged && !activeScan) await clearReviewedScan();
+      else await checkpointReviewedScan();
+      if (id !== pageId) return;
+      showStatus(saveStatus, unchanged ? "Saved to library." : "Earlier version saved. Save again to include your latest edits.");
       viewLibrary.hidden = false;
       recallSavedScan.hidden = false;
       recallSavedScan.onclick = () => openHideRecall({ id, title: body.get("title"), subject: body.get("subject") });
@@ -923,9 +984,7 @@ searchLibrary.addEventListener("submit", (event) => {
 
 refreshLibrary();
 
-async function reopenOriginal() {
-  const id = new URLSearchParams(window.location.search).get("rescan");
-  if (!id) return;
+async function reopenOriginal(id) {
   const controller = new AbortController();
   activeReopen = controller;
   showStatus(status, "Loading saved page…");
@@ -950,5 +1009,3 @@ async function reopenOriginal() {
     if (activeReopen === controller) activeReopen = null;
   }
 }
-
-reopenOriginal();

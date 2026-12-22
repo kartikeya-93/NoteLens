@@ -8,14 +8,14 @@
     <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
     <link rel="icon" type="image/png" sizes="192x192" href="/assets/icon-192.png">
     <link rel="apple-touch-icon" href="/assets/icon-192.png">
-    <link rel="stylesheet" href="/assets/scan.css?v=27">
+    <link rel="stylesheet" href="/assets/scan.css?v=28">
     <link rel="stylesheet" href="/assets/revision.css?v=27">
-    <script src="/assets/pdf-selection.js" defer></script>
-    <script src="/assets/scan-recovery.js" defer></script>
-    <script src="/assets/scan.js?v=27" defer></script>
+    <script src="/assets/pdf-selection.js?v=28" defer></script>
+    <script src="/assets/scan-recovery.js?v=28" defer></script>
+    <script src="/assets/scan.js?v=28" defer></script>
     <script src="/assets/revision.js?v=27" defer></script>
     <script src="/assets/hide-recall.js?v=27" defer></script>
-    <script src="/assets/document-draft.js?v=22" defer></script>
+    <script src="/assets/document-draft.js?v=28" defer></script>
     <script src="/assets/restore-library.js" defer></script>
     <script src="/assets/batch-import.js" defer></script>
     <script src="/assets/camera.js?v=22" defer></script>
@@ -141,12 +141,22 @@
                   <img id="cleaned" alt="Cleaned notebook scan" hidden>
                 </div>
                 <div class="scan-actions preview-tools">
+                  <label class="scan-appearance" for="scan-appearance">Appearance
+                    <select id="scan-appearance">
+                      <option value="clean">Clean grayscale</option>
+                      <option value="color">Color</option>
+                      <option value="original">Original tones</option>
+                    </select>
+                  </label>
                   <button class="read-text" id="choose-next-photo" type="button" hidden>Choose next photo</button>
                   <button class="read-text" id="retake-photo" type="button" hidden>Retake</button>
                   <button class="read-text" id="restore-full-frame" type="button" hidden>Restore full photo</button>
                   <button class="read-text" id="rotate-scan" type="button" hidden>Rotate right</button>
                   <a class="download" id="download" download hidden>Download PNG</a>
                   <button class="read-text" id="download-single-pdf" type="button">Download PDF</button>
+                  <label class="pdf-options" id="single-pdf-options">
+                    <input id="single-pdf-compact" type="checkbox"> Smaller PDF
+                  </label>
                 </div>
               </section>
               <details class="preview-card" id="original-card" hidden>
@@ -247,6 +257,9 @@
             </div>
             <label class="pdf-options">
               <input id="pdf-include-text" type="checkbox"> Include searchable transcript text in PDFs
+            </label>
+            <label class="pdf-options">
+              <input id="library-pdf-compact" type="checkbox"> Smaller PDFs for sharing
             </label>
           </details>
           <p class="status" id="library-status" role="status"></p>
@@ -477,8 +490,14 @@
         </header>
         <p>Download your PDF to keep a copy. NoteLens can recover this draft if the tab reloads.</p>
         <ol id="draft-pages" aria-label="PDF page order"></ol>
+        <label class="scan-appearance" for="draft-name">File name
+          <input id="draft-name" maxlength="100" placeholder="notelens-document.pdf">
+        </label>
         <label class="pdf-options">
           <input id="draft-include-text" type="checkbox" checked> Include text from reviewed pages
+        </label>
+        <label class="pdf-options">
+          <input id="draft-compact" type="checkbox"> Smaller PDF for sharing
         </label>
         <p class="status" id="draft-status" role="status"></p>
         <div class="crop-actions draft-actions">

@@ -18,6 +18,7 @@ from PIL import Image, ImageDraw, ImageOps
 from pypdf import PdfReader
 
 from backend.app.main import BACKUP_MEDIA_TYPE, app
+from backend.app.pipeline.images import encode_scan_png
 from backend.app.pipeline.scan import clean_page, straighten
 from backend.app.services.library import Library
 
@@ -49,6 +50,66 @@ class HttpTests(unittest.IsolatedAsyncioTestCase):
         return await self.http.post(
             "/scan", data=fields, files={"photo": ("photo.png", self.original, "image/png")},
         )
+
+    async def test_color_and_original_tones_match_the_crop_and_save_the_appearance(self):
+        photo = Image.new("RGB", (460, 540), "#27342f")
+        draw = ImageDraw.Draw(photo)
+        draw.rectangle((65, 50, 390, 485), fill="#efecea")
+        draw.rectangle((130, 96, 325, 126), fill="#f5dc49")
+        draw.line((136, 155, 300, 181), fill="#303fb2", width=6)
+        original = BytesIO()
+        photo.save(original, "PNG")
+        self.original = original.getvalue()
+
+        clean = await self.scan(rotation="90")
+        color = await self.scan(rotation="90", appearance="color")
+        unfiltered = await self.scan(rotation="90", appearance="original")
+        self.assertEqual(clean.status_code, 200)
+        self.assertEqual(color.status_code, 200)
+        self.assertEqual(unfiltered.status_code, 200)
+        self.assertEqual(color.headers["x-page-corners"], clean.headers["x-page-corners"])
+        self.assertEqual(unfiltered.headers["x-page-corners"], clean.headers["x-page-corners"])
+        grayscale = Image.open(BytesIO(clean.content))
+        rendered = Image.open(BytesIO(color.content))
+        self.assertEqual(rendered.size, grayscale.size)
+        self.assertEqual((grayscale.mode, rendered.mode), ("L", "RGB"))
+        rgb = np.asarray(rendered).astype(np.int16)
+        self.assertGreater(np.count_nonzero((rgb[:, :, 0] - rgb[:, :, 2]) > 80), 1_000)
+        self.assertGreater(np.count_nonzero((rgb[:, :, 2] - rgb[:, :, 0]) > 80), 500)
+
+        route = f"/pages/{uuid4()}"
+        result = await self.http.put(route, data={"title": "Colored notes", "appearance": "color"}, files={
+            "scan": ("scan.png", color.content, "image/png"),
+        })
+        self.assertEqual(result.status_code, 204)
+        await self.http.patch(route, data={"title": "Edited colored notes"})
+        self.assertEqual((await self.http.get(route)).json()["appearance"], "color")
+        self.assertEqual((await self.http.get(route + "/image")).content, color.content)
+
+    def test_png_encoder_bounds_noisy_color_pages_for_upload(self):
+        pixels = np.random.default_rng(19).integers(0, 256, (160, 190, 3), dtype=np.uint8)
+        with patch("backend.app.pipeline.images.MAX_UPLOAD_BYTES", 16_000):
+            png, image = encode_scan_png(Image.fromarray(pixels))
+        self.assertLessEqual(len(png.getvalue()), 16_000)
+        self.assertLess(image.width, 190)
+        self.assertEqual(Image.open(png).mode, "RGB")
+
+    async def test_compact_pdf_keeps_search_text_and_page_order(self):
+        random = np.random.default_rng(15)
+        image = Image.fromarray(random.integers(182, 256, (2100, 1600, 3), dtype=np.uint8))
+        ImageDraw.Draw(image).text((100, 200), "Notebook page", fill="#21308a")
+        png = BytesIO()
+        image.save(png, "PNG")
+        files = [("scans", ("page.png", png.getvalue(), "image/png")) for _ in range(2)]
+        files.extend([("transcripts", (None, "First page")), ("transcripts", (None, "Second page"))])
+        full = await self.http.post("/scan/document.pdf?include_text=true", files=files)
+        small = await self.http.post("/scan/document.pdf?include_text=true&compact=true", files=files)
+        self.assertEqual((full.status_code, small.status_code), (200, 200))
+        self.assertLess(len(small.content), len(full.content) * 0.65)
+        pages = PdfReader(BytesIO(small.content)).pages
+        self.assertEqual(len(pages), 2)
+        self.assertIn("First page", pages[0].extract_text())
+        self.assertIn("Second page", pages[1].extract_text())
 
     async def test_revision_search_collects_passages_and_highlights_a_source_line(self):
         library = app.state.library
