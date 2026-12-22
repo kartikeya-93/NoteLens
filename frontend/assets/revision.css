@@ -285,6 +285,100 @@
   background: #679dff55;
 }
 
+#revision-image-cards h4 {
+  margin: 0.85rem 0 0.45rem;
+}
+
+#hide-recall {
+  width: min(58rem, calc(100% - 1rem));
+}
+
+.hide-recall-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: 1rem;
+}
+
+.hide-recall-hint,
+.hide-recall-keyboard {
+  margin: 0.35rem 0;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.hide-recall-keyboard summary {
+  cursor: pointer;
+}
+
+.hide-recall-tools {
+  margin: 0.45rem 0;
+}
+
+.hide-recall-viewport {
+  max-height: 53vh;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 0.55rem;
+  background: var(--soft);
+}
+
+.hide-recall-stage,
+.recall-study-image {
+  position: relative;
+  margin: 0;
+}
+
+.hide-recall-stage {
+  width: min(100%, calc(52vh * var(--recall-image-ratio, 1)));
+  margin-inline: auto;
+  touch-action: none;
+  cursor: crosshair;
+  user-select: none;
+}
+
+.hide-recall-stage.recall-panning {
+  touch-action: auto;
+  cursor: auto;
+}
+
+.hide-recall-stage.recall-zoomed {
+  width: 205%;
+}
+
+.hide-recall-stage:focus-visible {
+  outline-offset: -3px;
+}
+
+.hide-recall-stage img,
+.recall-study-image img {
+  display: block;
+  width: 100%;
+  pointer-events: none;
+}
+
+.recall-mask {
+  position: absolute;
+  pointer-events: none;
+}
+
+.hide-recall-mask {
+  border: 2px solid #1d54af;
+  background: #578fe84a;
+}
+
+.recall-study-image {
+  margin-bottom: 0.75rem;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+}
+
+.recall-study-mask {
+  background: #173e82;
+  box-shadow: 0 0 0 1px #173e82;
+}
+
 @media (min-width: 48rem) {
   .revision-layout {
     grid-template-columns: 15.5rem minmax(0, 1fr);
@@ -292,5 +386,9 @@
 
   .revision-source-layout {
     grid-template-columns: minmax(13rem, 35%) minmax(0, 1fr);
+  }
+
+  .hide-recall-layout {
+    grid-template-columns: minmax(0, 1.8fr) minmax(11rem, 1fr);
   }
 }

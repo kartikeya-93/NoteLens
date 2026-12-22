@@ -1,9 +1,16 @@
 """Saved study topics and excerpts that retain links to their source pages."""
 
+from collections.abc import Iterable
 from contextlib import closing
 import sqlite3
 from pathlib import Path
 from uuid import UUID, uuid4
+
+from backend.app.services.recall_images import Mask, valid_mask, validate_recall_image
+
+
+MASK_FIELDS = ("x", "y", "width", "height")
+IMAGE_CARD_FIELDS = ("page_id", "prompt", "image", *MASK_FIELDS, "review_state")
 
 
 def initialize_topics(connection: sqlite3.Connection) -> None:
@@ -33,10 +40,37 @@ def initialize_topics(connection: sqlite3.Connection) -> None:
                 CHECK (review_state IN ('', 'again', 'got_it'))
         """)
     connection.execute("CREATE INDEX IF NOT EXISTS revision_passages_page ON revision_passages(page_id)")
+    connection.execute("""
+        CREATE TABLE IF NOT EXISTS revision_image_cards (
+            id TEXT PRIMARY KEY,
+            topic_id TEXT NOT NULL REFERENCES revision_topics(id) ON DELETE CASCADE,
+            page_id TEXT NOT NULL REFERENCES pages(id) ON DELETE CASCADE,
+            prompt TEXT NOT NULL,
+            image BLOB NOT NULL,
+            x REAL NOT NULL,
+            y REAL NOT NULL,
+            width REAL NOT NULL,
+            height REAL NOT NULL,
+            review_state TEXT NOT NULL DEFAULT '' CHECK (review_state IN ('', 'again', 'got_it'))
+        )
+    """)
+    connection.execute("CREATE INDEX IF NOT EXISTS revision_image_cards_topic ON revision_image_cards(topic_id)")
+    connection.execute("CREATE INDEX IF NOT EXISTS revision_image_cards_page ON revision_image_cards(page_id)")
 
 
 def topic_label(text: str) -> str:
     return " ".join(text.split())
+
+
+def ensure_topic(connection: sqlite3.Connection, name: str, subject: str) -> dict:
+    connection.execute("""
+        INSERT INTO revision_topics (id, name, subject, name_key, subject_key)
+        VALUES (?, ?, ?, ?, ?)
+        ON CONFLICT(subject_key, name_key) DO NOTHING
+    """, (str(uuid4()), name, subject, name.casefold(), subject.casefold()))
+    return dict(connection.execute("""
+        SELECT id, name, subject FROM revision_topics WHERE name_key=? AND subject_key=?
+    """, (name.casefold(), subject.casefold())).fetchone())
 
 
 class RevisionTopics:
@@ -52,22 +86,20 @@ class RevisionTopics:
     def list(self) -> list[dict]:
         with closing(self.connect()) as connection:
             return [dict(row) for row in connection.execute("""
-                SELECT t.id, t.name, t.subject, count(p.id) AS saved_count,
-                    count(CASE WHEN p.review_state='again' THEN 1 END) AS missed_count
-                FROM revision_topics t LEFT JOIN revision_passages p ON t.id = p.topic_id
+                WITH items AS (
+                    SELECT topic_id, review_state FROM revision_passages
+                    UNION ALL
+                    SELECT topic_id, review_state FROM revision_image_cards
+                )
+                SELECT t.id, t.name, t.subject, count(items.topic_id) AS saved_count,
+                    count(CASE WHEN items.review_state='again' THEN 1 END) AS missed_count
+                FROM revision_topics t LEFT JOIN items ON t.id = items.topic_id
                 GROUP BY t.id ORDER BY t.subject_key, t.name_key
             """)]
 
     def create(self, name: str, subject: str) -> dict:
         with closing(self.connect()) as connection, connection:
-            connection.execute("""
-                INSERT INTO revision_topics (id, name, subject, name_key, subject_key)
-                VALUES (?, ?, ?, ?, ?)
-                ON CONFLICT(subject_key, name_key) DO NOTHING
-            """, (str(uuid4()), name, subject, name.casefold(), subject.casefold()))
-            return dict(connection.execute("""
-                SELECT id, name, subject FROM revision_topics WHERE name_key=? AND subject_key=?
-            """, (name.casefold(), subject.casefold())).fetchone())
+            return ensure_topic(connection, name, subject)
 
     def update(self, topic_id: UUID, name: str, subject: str) -> bool:
         with closing(self.connect()) as connection, connection:
@@ -93,9 +125,19 @@ class RevisionTopics:
                 FROM revision_passages r JOIN pages p ON p.id = r.page_id
                 WHERE r.topic_id=? ORDER BY r.rowid DESC
             """, (str(topic_id),))
-            return {**dict(topic), "passages": [
-                {**dict(row), "excerpt_changed": bool(row["excerpt_changed"])} for row in items
-            ]}
+            passages = [{**dict(row), "excerpt_changed": bool(row["excerpt_changed"])} for row in items]
+            cards = connection.execute("""
+                SELECT r.id, r.page_id, r.prompt, r.review_state, r.x, r.y, r.width, r.height,
+                    p.title, p.subject, p.original_format
+                FROM revision_image_cards r JOIN pages p ON p.id = r.page_id
+                WHERE r.topic_id=? ORDER BY r.rowid DESC
+            """, (str(topic_id),))
+            image_cards = []
+            for row in cards:
+                card = dict(row)
+                card["mask"] = {key: card.pop(key) for key in MASK_FIELDS}
+                image_cards.append(card)
+            return {**dict(topic), "passages": passages, "image_cards": image_cards}
 
     def add_passage(self, topic_id: UUID, page_id: UUID, excerpt: str) -> str:
         with closing(self.connect()) as connection, connection:
@@ -133,12 +175,67 @@ class RevisionTopics:
                 UPDATE revision_passages SET review_state=? WHERE topic_id=? AND id=? AND excerpt<>''
             """, (rating, str(topic_id), str(passage_id))).rowcount == 1
 
+    def add_image_card(
+        self, card_id: UUID, page_id: UUID, revision: str, prompt: str, image: bytes, mask: Mask,
+        *, topic_id: UUID | None, new_topic: tuple[str, str] | None,
+    ) -> str:
+        with closing(self.connect()) as connection, connection:
+            connection.execute("BEGIN IMMEDIATE")
+            previous = connection.execute("SELECT topic_id, page_id FROM revision_image_cards WHERE id=?", (str(card_id),)).fetchone()
+            if previous:
+                if previous["page_id"] != str(page_id) or (topic_id and previous["topic_id"] != str(topic_id)):
+                    raise ValueError("This card was already saved. Reopen Hide & Recall to create another card.")
+                return previous["topic_id"]
+            page = connection.execute("SELECT updated_at FROM pages WHERE id=?", (str(page_id),)).fetchone()
+            if page is None:
+                raise KeyError("Source page")
+            if page["updated_at"] != revision:
+                raise ValueError("The scan changed. Reopen Hide & Recall to select the answer again.")
+            if new_topic is not None:
+                target = ensure_topic(connection, *new_topic)["id"]
+            else:
+                target = str(topic_id)
+                if connection.execute("SELECT 1 FROM revision_topics WHERE id=?", (target,)).fetchone() is None:
+                    raise KeyError("Topic")
+            connection.execute("""
+                INSERT INTO revision_image_cards (id, topic_id, page_id, prompt, image, x, y, width, height)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """, (str(card_id), target, str(page_id), prompt, image, *mask))
+            return target
 
-def read_topic_backup(source: sqlite3.Connection) -> tuple[list[sqlite3.Row], list[sqlite3.Row]]:
+    def study_image(self, topic_id: UUID, card_id: UUID) -> bytes | None:
+        with closing(self.connect()) as connection:
+            row = connection.execute("""
+                SELECT image FROM revision_image_cards WHERE topic_id=? AND id=?
+            """, (str(topic_id), str(card_id))).fetchone()
+            return None if row is None else row["image"]
+
+    def review_image(self, topic_id: UUID, card_id: UUID, rating: str) -> bool:
+        with closing(self.connect()) as connection, connection:
+            return connection.execute("""
+                UPDATE revision_image_cards SET review_state=? WHERE topic_id=? AND id=?
+            """, (rating, str(topic_id), str(card_id))).rowcount == 1
+
+    def remove_image_card(self, topic_id: UUID, card_id: UUID) -> bool:
+        with closing(self.connect()) as connection, connection:
+            return connection.execute("""
+                DELETE FROM revision_image_cards WHERE topic_id=? AND id=?
+            """, (str(topic_id), str(card_id))).rowcount == 1
+
+
+IMAGE_CARD_BACKUP = """
+    SELECT r.id, r.topic_id, r.page_id, r.prompt, r.image, r.x, r.y, r.width, r.height, r.review_state,
+        p.id AS source_page
+    FROM revision_image_cards r LEFT JOIN pages p ON r.page_id=p.id ORDER BY r.rowid
+"""
+
+
+def read_topic_backup(source: sqlite3.Connection) -> tuple[list[sqlite3.Row], list[sqlite3.Row], bool]:
     topics = source.execute("PRAGMA main.table_list('revision_topics')").fetchone()
     passages = source.execute("PRAGMA main.table_list('revision_passages')").fetchone()
-    if not topics and not passages:
-        return [], []
+    image_cards = source.execute("PRAGMA main.table_list('revision_image_cards')").fetchone()
+    if not topics and not passages and not image_cards:
+        return [], [], False
     if not topics or not passages or topics["type"] != "table" or passages["type"] != "table":
         raise ValueError("Invalid revision tables")
 
@@ -164,11 +261,22 @@ def read_topic_backup(source: sqlite3.Connection) -> tuple[list[sqlite3.Row], li
                 or row["review_state"] not in ("", "again", "got_it")
                 or (row["review_state"] and not row["excerpt"])):
             raise ValueError("Invalid topic passage")
-    return topic_rows, passage_rows
+    if image_cards:
+        if image_cards["type"] != "table":
+            raise ValueError("Invalid study table")
+        for row in source.execute(IMAGE_CARD_BACKUP):
+            mask = tuple(row[key] for key in MASK_FIELDS)
+            if (str(UUID(row["id"])) != row["id"] or row["topic_id"] not in names or not row["source_page"]
+                    or not isinstance(row["prompt"], str) or len(row["prompt"]) > 200
+                    or row["review_state"] not in ("", "again", "got_it") or not valid_mask(mask)):
+                raise ValueError("Invalid study card")
+            validate_recall_image(row["image"])
+    return topic_rows, passage_rows, bool(image_cards)
 
 
 def restore_topic_backup(
     destination: sqlite3.Connection, topics: list[sqlite3.Row], passages: list[sqlite3.Row],
+    image_cards: Iterable[sqlite3.Row],
 ) -> None:
     topic_ids = {}
     for row in topics:
@@ -186,3 +294,7 @@ def restore_topic_backup(
         INSERT INTO revision_passages (id, topic_id, page_id, excerpt, review_state) VALUES (?, ?, ?, ?, ?)
         ON CONFLICT DO NOTHING
     """, ((row["id"], topic_ids[row["topic_id"]], row["page_id"], row["excerpt"], row["review_state"]) for row in passages))
+    destination.executemany("""
+        INSERT INTO revision_image_cards (id, topic_id, page_id, prompt, image, x, y, width, height, review_state)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING
+    """, ((row["id"], topic_ids[row["topic_id"]], *(row[key] for key in IMAGE_CARD_FIELDS)) for row in image_cards))

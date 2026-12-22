@@ -13,6 +13,7 @@ from PIL import Image
 from pydantic import BaseModel, Field
 
 from backend.app.services.passages import find_passages, locate_passage, topic_coverage
+from backend.app.services.recall_images import recall_snapshot, valid_mask
 from backend.app.services.revision_topics import topic_label
 
 
@@ -42,6 +43,23 @@ class ReviewPassage(BaseModel):
 class FindOnScan(BaseModel):
     excerpt: str = Field(min_length=1, max_length=600)
     revision: str = Field(min_length=1, max_length=40)
+
+
+class RecallMask(BaseModel):
+    x: float = Field(ge=0, le=1, allow_inf_nan=False)
+    y: float = Field(ge=0, le=1, allow_inf_nan=False)
+    width: float = Field(ge=0.006, le=1, allow_inf_nan=False)
+    height: float = Field(ge=0.006, le=1, allow_inf_nan=False)
+
+
+class SaveImageCard(BaseModel):
+    id: UUID
+    page_id: UUID
+    revision: str = Field(min_length=1, max_length=40)
+    prompt: str = Field(default="", max_length=200)
+    mask: RecallMask
+    topic_id: UUID | None = None
+    new_topic: TopicDetails | None = None
 
 
 @router.get("/search")
@@ -118,6 +136,55 @@ def remove_passage(request: Request, topic_id: UUID, passage_id: UUID) -> Respon
 def review_passage(request: Request, topic_id: UUID, passage_id: UUID, review: ReviewPassage) -> Response:
     if not request.app.state.revision.review(topic_id, passage_id, review.rating):
         raise HTTPException(404, "This passage is unavailable for review.")
+    return Response(status_code=204)
+
+
+@router.post("/image-cards")
+def save_image_card(request: Request, card: SaveImageCard) -> dict[str, str]:
+    if (card.topic_id is None) == (card.new_topic is None):
+        raise HTTPException(422, "Choose a topic or enter a new topic name.")
+    new_topic = card.new_topic.labels() if card.new_topic else None
+    mask = (card.mask.x, card.mask.y, card.mask.width, card.mask.height)
+    if not valid_mask(mask):
+        raise HTTPException(422, "Keep the answer box inside the scan.")
+    source = request.app.state.library.image_revision(card.page_id)
+    if source is None:
+        raise HTTPException(404, "Source page not found.")
+    png, revision = source
+    if revision != card.revision:
+        raise HTTPException(409, "The scan changed. Reopen Hide & Recall to select the answer again.")
+    image, adjusted = recall_snapshot(png, mask)
+    try:
+        topic = request.app.state.revision.add_image_card(
+            card.id, card.page_id, revision, card.prompt.strip(), image, adjusted,
+            topic_id=card.topic_id, new_topic=new_topic,
+        )
+    except KeyError as error:
+        raise HTTPException(404, f"{error.args[0]} not found.") from error
+    except ValueError as error:
+        raise HTTPException(409, str(error)) from error
+    return {"id": str(card.id), "topic_id": topic}
+
+
+@router.get("/topics/{topic_id}/image-cards/{card_id}/image")
+def image_for_review(request: Request, topic_id: UUID, card_id: UUID) -> Response:
+    image = request.app.state.revision.study_image(topic_id, card_id)
+    if image is None:
+        raise HTTPException(404, "Study card not found.")
+    return Response(image, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+
+
+@router.put("/topics/{topic_id}/image-cards/{card_id}/review", status_code=204)
+def review_image_card(request: Request, topic_id: UUID, card_id: UUID, review: ReviewPassage) -> Response:
+    if not request.app.state.revision.review_image(topic_id, card_id, review.rating):
+        raise HTTPException(404, "Study card not found.")
+    return Response(status_code=204)
+
+
+@router.delete("/topics/{topic_id}/image-cards/{card_id}", status_code=204)
+def remove_image_card(request: Request, topic_id: UUID, card_id: UUID) -> Response:
+    if not request.app.state.revision.remove_image_card(topic_id, card_id):
+        raise HTTPException(404, "Study card not found.")
     return Response(status_code=204)
 
 

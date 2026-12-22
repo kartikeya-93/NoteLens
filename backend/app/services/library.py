@@ -11,7 +11,7 @@ from uuid import UUID
 from PIL import Image
 
 from backend.app.pipeline.images import MAX_UPLOAD_BYTES, PHOTO_FORMATS, validate_image
-from backend.app.services.revision_topics import initialize_topics, read_topic_backup, restore_topic_backup
+from backend.app.services.revision_topics import IMAGE_CARD_BACKUP, initialize_topics, read_topic_backup, restore_topic_backup
 
 
 NEXT_UPDATE = """
@@ -262,7 +262,7 @@ class Library:
                 for page in source.execute(select):
                     validate_backup_page(page)
                     total += 1
-                topics, passages = read_topic_backup(source)
+                topics, passages, has_image_cards = read_topic_backup(source)
             except (sqlite3.Error, AttributeError, TypeError, ValueError, OSError, SyntaxError, Image.DecompressionBombError) as error:
                 raise InvalidBackup("Choose a readable NoteLens library backup file.") from error
 
@@ -275,7 +275,8 @@ class Library:
                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                     ON CONFLICT(id) DO NOTHING
                 """, source.execute(select)).rowcount
-                restore_topic_backup(destination, topics, passages)
+                cards = source.execute(IMAGE_CARD_BACKUP) if has_image_cards else ()
+                restore_topic_backup(destination, topics, passages, cards)
             return added, total - added
 
     def remove(self, page_id: UUID) -> bool:

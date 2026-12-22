@@ -48,6 +48,7 @@ const pageSubject = document.querySelector("#page-subject");
 const pageTags = document.querySelector("#page-tags");
 const saveStatus = document.querySelector("#save-status");
 const viewLibrary = document.querySelector("#view-library");
+const recallSavedScan = document.querySelector("#recall-saved-scan");
 const searchLibrary = document.querySelector("#search-library");
 const libraryQuery = document.querySelector("#library-query");
 const libraryMode = document.querySelector("#library-mode");
@@ -199,6 +200,7 @@ function clearScan() {
   restoreFullFrame.disabled = false;
   pageId = null;
   viewLibrary.hidden = true;
+  recallSavedScan.hidden = true;
   pageSubject.value = "";
   pageTags.value = "";
   savePage.querySelector("button").disabled = false;
@@ -756,13 +758,14 @@ function removePageButton(page) {
   button.type = "button";
   button.textContent = "Remove saved page";
   button.addEventListener("click", async () => {
-    if (!window.confirm(`Remove “${page.title}” from the library, including its images and transcript?`)) return;
+    if (!window.confirm(`Remove “${page.title}” from the library, including its images, transcript, and linked study cards?`)) return;
     button.disabled = true;
     try {
       const response = await fetch(`/pages/${page.id}`, { method: "DELETE" });
       if (!response.ok) throw new Error("The saved page could not be removed.");
       if (pageId === page.id) {
         viewLibrary.hidden = true;
+        recallSavedScan.hidden = true;
         showStatus(saveStatus, "Removed from library.");
       }
       forgetPdfPage(page.id);
@@ -825,7 +828,12 @@ async function refreshLibrary(expandedId) {
       pdf.textContent = "Download PDF";
       const exports = document.createElement("div");
       exports.className = "scan-actions";
-      exports.append(link, pdf);
+      const recall = document.createElement("button");
+      recall.className = "button button-secondary";
+      recall.type = "button";
+      recall.textContent = "Hide & Recall";
+      recall.addEventListener("click", () => openHideRecall(page));
+      exports.append(recall, link, pdf);
       if (page.original_format) {
         const originalPhoto = document.createElement("a");
         originalPhoto.className = "download";
@@ -897,6 +905,8 @@ savePage.addEventListener("submit", async (event) => {
       if (!previous) writeScanRecovery("photo", null);
       showStatus(saveStatus, "Saved to library.");
       viewLibrary.hidden = false;
+      recallSavedScan.hidden = false;
+      recallSavedScan.onclick = () => openHideRecall({ id, title: body.get("title"), subject: body.get("subject") });
     }
     await refreshLibrary();
   } catch (error) {

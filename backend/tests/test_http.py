@@ -220,12 +220,71 @@ class HttpTests(unittest.IsolatedAsyncioTestCase):
         library.backup(backup)
         with closing(sqlite3.connect(backup)) as connection, connection:
             connection.execute("ALTER TABLE revision_passages DROP COLUMN review_state")
+            connection.execute("DROP TABLE revision_image_cards")
         await self.http.delete(detail_url)
         restored = await self.http.post("/library/restore", content=backup.read_bytes(), headers={"Content-Type": BACKUP_MEDIA_TYPE})
         self.assertEqual(restored.status_code, 200)
         passages = (await self.http.get(detail_url)).json()["passages"]
         self.assertCountEqual([passage["excerpt"] for passage in passages], [excerpt, ""])
         self.assertEqual([passage["review_state"] for passage in passages], ["", ""])
+
+    async def test_hide_and_recall_keeps_the_answer_aligned_through_retake_and_restore(self):
+        library = app.state.library
+        page_id, card_id = uuid4(), uuid4()
+        photo = Image.new("RGB", (600, 900), "white")
+        ImageDraw.Draw(photo).rectangle((480, 13, 590, 84), fill="red")
+        buffer = BytesIO()
+        photo.save(buffer, "PNG")
+        library.save(page_id, "Handwritten diagram", "", buffer.getvalue(), "Physics")
+        source_url = f"/revision/pages/{page_id}/preview"
+        original = await self.http.get(source_url)
+        request = {
+            "id": str(card_id), "page_id": str(page_id), "revision": original.headers["x-page-revision"],
+            "new_topic": {"name": "Wave diagrams", "subject": "Physics"}, "prompt": "What is the label?",
+            "mask": {"x": 0.8, "y": 0.01, "width": 0.19, "height": 0.09},
+        }
+        invalid = await self.http.post("/revision/image-cards", json={**request, "mask": {**request["mask"], "x": 0.99}})
+        self.assertEqual(invalid.status_code, 422)
+        self.assertEqual((await self.http.get("/revision/topics")).json(), [])
+        created = await self.http.post("/revision/image-cards", json=request)
+        self.assertEqual(created.status_code, 200)
+        self.assertEqual((await self.http.post("/revision/image-cards", json=request)).json(), created.json())
+        topic = created.json()["topic_id"]
+        detail_url = f"/revision/topics/{topic}"
+        card_url = f"{detail_url}/image-cards/{card_id}"
+        card, = (await self.http.get(detail_url)).json()["image_cards"]
+        self.assertEqual(card["prompt"], "What is the label?")
+        self.assertEqual(card["page_id"], str(page_id))
+
+        snapshot = await self.http.get(f"{card_url}/image")
+        self.assertEqual(snapshot.headers["content-type"], "image/jpeg")
+        image = Image.open(BytesIO(snapshot.content))
+        mask = card["mask"]
+        point = (int((mask["x"] + mask["width"] / 2) * image.width), int((mask["y"] + mask["height"] / 2) * image.height))
+        self.assertGreater(image.getpixel(point)[0] - image.getpixel(point)[1], 130)
+        self.assertLess(image.width, photo.width)
+        self.assertLess(image.height, photo.height)
+
+        self.assertEqual((await self.http.put(f"{card_url}/review", json={"rating": "again"})).status_code, 204)
+        listed, = (await self.http.get("/revision/topics")).json()
+        self.assertEqual((listed["saved_count"], listed["missed_count"]), (1, 1))
+        revision = request["revision"]
+        self.assertIsNotNone(library.replace_scan(page_id, "Recropped diagram", "Physics", "", self.original, revision))
+        stale = await self.http.post("/revision/image-cards", json={**request, "id": str(uuid4())})
+        self.assertEqual(stale.status_code, 409)
+        self.assertEqual((await self.http.get(f"{card_url}/image")).content, snapshot.content)
+
+        backup = (await self.http.get("/library.sqlite3")).content
+        self.assertEqual((await self.http.delete(card_url)).status_code, 204)
+        self.assertEqual((await self.http.get(f"{card_url}/image")).status_code, 404)
+        restored = await self.http.post("/library/restore", content=backup, headers={"Content-Type": BACKUP_MEDIA_TYPE})
+        self.assertEqual(restored.status_code, 200)
+        restored_card, = (await self.http.get(detail_url)).json()["image_cards"]
+        self.assertEqual(restored_card["review_state"], "again")
+        self.assertEqual(restored_card["mask"], mask)
+        self.assertEqual((await self.http.get(f"{card_url}/image")).content, snapshot.content)
+        self.assertTrue(library.remove(page_id))
+        self.assertEqual((await self.http.get(detail_url)).json()["image_cards"], [])
 
     async def test_hosted_password_protects_library_and_preserves_same_origin_requests(self):
         auth = ("notelens", "hosted-test-password")

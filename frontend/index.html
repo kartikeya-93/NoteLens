@@ -8,12 +8,13 @@
     <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
     <link rel="icon" type="image/png" sizes="192x192" href="/assets/icon-192.png">
     <link rel="apple-touch-icon" href="/assets/icon-192.png">
-    <link rel="stylesheet" href="/assets/scan.css?v=26">
-    <link rel="stylesheet" href="/assets/revision.css?v=25">
+    <link rel="stylesheet" href="/assets/scan.css?v=27">
+    <link rel="stylesheet" href="/assets/revision.css?v=27">
     <script src="/assets/pdf-selection.js" defer></script>
     <script src="/assets/scan-recovery.js" defer></script>
-    <script src="/assets/scan.js?v=26" defer></script>
-    <script src="/assets/revision.js?v=25" defer></script>
+    <script src="/assets/scan.js?v=27" defer></script>
+    <script src="/assets/revision.js?v=27" defer></script>
+    <script src="/assets/hide-recall.js?v=27" defer></script>
     <script src="/assets/document-draft.js?v=22" defer></script>
     <script src="/assets/restore-library.js" defer></script>
     <script src="/assets/batch-import.js" defer></script>
@@ -71,7 +72,7 @@
               <span class="home-tool-icon" aria-hidden="true"><span class="nav-icon nav-revise"></span></span>
               <div>
                 <h2 id="home-revise-title">Revise</h2>
-                <p id="home-revise-description">Find passages in your scans, save them by topic, and quiz yourself.</p>
+                <p id="home-revise-description">Find passages by topic or use <strong>Hide &amp; Recall</strong> to quiz yourself on diagrams and formulas.</p>
               </div>
             </a>
           </li>
@@ -203,6 +204,7 @@
             <div class="save-actions">
               <button class="button button-primary" type="submit">Save to library</button>
               <p class="status" id="save-status" role="status"></p>
+              <button class="button button-secondary" id="recall-saved-scan" type="button" hidden>Hide &amp; Recall</button>
               <a class="download" id="view-library" href="#library" hidden>View library</a>
             </div>
           </div>
@@ -324,6 +326,10 @@
                 </div>
               </div>
               <p class="status" id="revision-saved-status" role="status"></p>
+              <section id="revision-image-cards" aria-labelledby="revision-image-cards-title" hidden>
+                <h4 id="revision-image-cards-title">Hide &amp; Recall cards</h4>
+                <ul class="revision-passage-list" id="revision-image-card-list"></ul>
+              </section>
               <ul class="revision-passage-list" id="revision-saved-list" aria-label="Saved passages"></ul>
             </div>
           </div>
@@ -370,6 +376,10 @@
           <p id="revision-study-source" class="revision-page-subject"></p>
           <h3 id="revision-study-prompt" tabindex="-1"></h3>
           <p id="revision-study-clue" class="revision-quote" hidden></p>
+          <figure class="recall-study-image" id="revision-study-picture" hidden>
+            <img id="revision-study-image" alt="Handwritten scan with part of the answer covered">
+            <span class="recall-mask recall-study-mask" id="revision-study-mask" aria-hidden="true"></span>
+          </figure>
           <button class="button button-primary" id="show-revision-answer" type="button">Show answer</button>
           <div id="revision-study-answer" hidden>
             <p id="revision-study-excerpt" class="revision-quote revision-excerpt" tabindex="-1"></p>
@@ -394,6 +404,7 @@
             <div class="scan-actions">
               <button class="button button-secondary" id="locate-revision-source" type="button" hidden>Locate passage on scan</button>
               <button class="button button-secondary" id="revision-source-zoom" type="button" hidden>Fit page</button>
+              <button class="button button-secondary" id="revision-source-recall" type="button">Hide &amp; Recall</button>
               <a class="download" id="revision-full-scan" target="_blank" rel="noopener">Open full scan</a>
               <a class="download" id="revision-original" download hidden>Download original</a>
             </div>
@@ -406,6 +417,43 @@
             </figure>
           </div>
         </div>
+      </dialog>
+      <dialog class="workspace-dialog" id="hide-recall" aria-labelledby="hide-recall-title">
+        <header class="draft-header">
+          <h2 id="hide-recall-title">Hide &amp; Recall</h2>
+          <button class="button button-secondary" id="hide-recall-close" type="button">Close</button>
+        </header>
+        <p id="hide-recall-page" class="revision-page-subject"></p>
+        <div class="hide-recall-layout">
+          <div>
+            <p class="hide-recall-hint" id="hide-recall-hint">Drag a box over the part you want to remember.</p>
+            <div class="scan-actions hide-recall-tools">
+              <button class="button button-secondary" id="hide-recall-zoom" type="button" aria-pressed="false" disabled>Zoom in</button>
+              <button class="button button-secondary" id="hide-recall-pan" type="button" aria-pressed="false" disabled>Scroll scan</button>
+              <button class="read-text" id="hide-recall-clear" type="button" disabled>Clear box</button>
+            </div>
+            <div class="hide-recall-viewport" id="hide-recall-viewport" hidden>
+              <div class="hide-recall-stage" id="hide-recall-stage" tabindex="0" aria-label="Select part of the scan" aria-describedby="hide-recall-hint hide-recall-keys">
+                <img id="hide-recall-image" alt="Saved scan" draggable="false">
+                <span class="recall-mask hide-recall-mask" id="hide-recall-mask" aria-hidden="true" hidden></span>
+              </div>
+            </div>
+            <details class="hide-recall-keyboard">
+              <summary>Keyboard controls</summary>
+              <p id="hide-recall-keys">Focus the scan and press Enter to place a box. Use the arrow keys to move it and Shift with an arrow to resize it.</p>
+            </details>
+          </div>
+          <form class="dialog-form revision-topic-filter" id="hide-recall-form">
+            <label for="hide-recall-topic">Topic</label>
+            <select id="hide-recall-topic" name="topic" required disabled></select>
+            <label for="hide-recall-topic-name" id="hide-recall-name-label" hidden>New topic name</label>
+            <input id="hide-recall-topic-name" name="topicName" maxlength="120" hidden>
+            <label for="hide-recall-prompt">Question (optional)</label>
+            <input id="hide-recall-prompt" name="prompt" maxlength="200" placeholder="What belongs here?">
+            <button class="button button-primary" id="hide-recall-save" type="submit" disabled>Save card</button>
+          </form>
+        </div>
+        <p class="status" id="hide-recall-status" role="status"></p>
       </dialog>
       <template id="revision-passage-card">
         <li class="preview-card revision-passage">

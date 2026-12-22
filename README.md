@@ -229,16 +229,31 @@ create a topic from it. A topic can have an optional subject that narrows its
 search. Meaning search uses the local MiniLM model when available and falls
 back to keywords otherwise.
 
-Save a passage or an entire matching scan to the topic, then reopen it under
-**Saved passages**. **View source** opens the scan alongside the excerpt.
+Save a passage or an entire matching scan to the topic, then reopen it in the
+topic's saved tab. **View source** opens the scan alongside the excerpt.
 **Locate passage on scan** zooms to matching lines when the local OCR engine
 finds them in the image. Use **Fit page** to return to the whole scan.
 
-Under **Saved passages**, use **Start review** to try recalling each saved
+Use **Start review** to try recalling each saved
 excerpt before revealing it. Open the scan from the answer to verify it against
 the handwriting. Use **Again** or **Got it** to mark how well you recalled it.
-**Review missed** starts a session with passages you last marked **Again**.
-Library backups include topics, saved passages, and their latest ratings.
+**Review missed** starts a session with items you last marked **Again**.
+
+### Hide & Recall
+
+After saving a scan, tap **Hide & Recall**. You can also open a saved page in
+**Library** or use **View source** in Revise to find the same action. Drag a box
+over the answer, choose a topic, and save the card. A question is optional. Use
+**Zoom in** to select small writing and **Scroll scan** to move around a zoomed
+page. The saved card uses the image, which works for diagrams and equations
+even when the page has no transcript.
+
+Open the topic in **Revise** and select **Start review**. Reveal the writing
+with **Show answer**, then choose **Again** or **Got it**. Image cards and text
+passages share the same review session. Each image card keeps a copy of the
+area around your answer, so the mask stays aligned if you recrop the source
+page. Library backups include topics, passages, image cards, and their latest
+ratings.
 
 The workspace uses `POST /scan`, available in the [API reference](http://127.0.0.1:8000/docs).
 The endpoint returns a PNG. `X-Page-Detected` reports whether an automatic crop

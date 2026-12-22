@@ -17,6 +17,8 @@ const revisionUi = Object.fromEntries([
   "revision-study-prompt", "revision-study-clue", "show-revision-answer", "revision-study-answer",
   "revision-study-excerpt", "study-view-source", "revision-study-again", "revision-study-got-it",
   "retry-revision-study", "revision-study-status",
+  "revision-image-cards", "revision-image-card-list", "revision-study-title", "revision-source-recall",
+  "revision-study-picture", "revision-study-image", "revision-study-mask",
 ].map((id) => [id, document.getElementById(id)]));
 
 let availableRevisionTopics = [];
@@ -118,7 +120,7 @@ function renderRevisionCards(list, items, saved) {
     image.src = `/revision/pages/${item.page_id}/preview?small=true`;
     card.querySelector("h4").textContent = item.title;
     card.querySelector(".revision-page-subject").textContent = item.subject;
-    fillExcerpt(card.querySelector(".revision-excerpt"), item.excerpt || "Whole scan", item.matches);
+    fillExcerpt(card.querySelector(".revision-excerpt"), item.excerpt || item.prompt || (item.mask ? "What belongs here?" : "Whole scan"), item.matches);
     if (item.excerpt_changed) {
       const notice = card.querySelector(".revision-excerpt-note");
       notice.textContent = "Saved from an earlier transcript.";
@@ -137,14 +139,34 @@ function renderRevisionCards(list, items, saved) {
   }));
 }
 
+function revisionItems(topic = currentRevisionTopic) {
+  return [...(topic?.image_cards ?? []), ...(topic?.passages ?? [])];
+}
+
+function revisionItemPath(topicId, item) {
+  return `/topics/${topicId}/${item.mask ? "image-cards" : "passages"}/${item.id}`;
+}
+
+function syncRevisionTopicSummary(topic) {
+  const summary = availableRevisionTopics.find((entry) => entry.id === topic.id);
+  if (!summary) return;
+  const items = revisionItems(topic);
+  summary.saved_count = items.length;
+  summary.missed_count = items.filter((item) => item.review_state === "again").length;
+}
+
 function renderRevisionPassages() {
   const saved = currentRevisionTopic?.passages ?? [];
+  const images = currentRevisionTopic?.image_cards ?? [];
+  const items = revisionItems();
   renderRevisionCards(revisionUi["revision-saved-list"], saved, true);
+  renderRevisionCards(revisionUi["revision-image-card-list"], images, true);
+  revisionUi["revision-image-cards"].hidden = !images.length;
   renderRevisionCards(revisionUi["revision-results"], revisionMatches, false);
-  revisionUi["show-saved-passages"].textContent = `Saved passages (${saved.length})`;
-  showStatus(revisionUi["revision-saved-status"], saved.length ? "" : "Save passages from your search to review them here.");
-  const missed = saved.filter((item) => item.review_state === "again").length;
-  revisionUi["revision-study-controls"].hidden = !saved.some((item) => item.excerpt);
+  revisionUi["show-saved-passages"].textContent = `${images.length ? "Saved items" : "Saved passages"} (${items.length})`;
+  showStatus(revisionUi["revision-saved-status"], items.length ? "" : "Save passages from your search to review them here.");
+  const missed = items.filter((item) => item.review_state === "again").length;
+  revisionUi["revision-study-controls"].hidden = !items.some((item) => item.mask || item.excerpt);
   revisionUi["study-missed-passages"].hidden = !missed;
   revisionUi["study-missed-passages"].textContent = `Review missed (${missed})`;
 }
@@ -185,7 +207,7 @@ async function openRevisionWorkspace() {
       revisionUi["revision-query"].value = currentRevisionTopic.name;
       revisionUi["revision-topic"].hidden = false;
       renderRevisionPassages();
-      const saved = currentRevisionTopic.passages.length > 0;
+      const saved = revisionItems().length > 0;
       showRevisionPanel(saved);
       if (window.matchMedia("(max-width: 47.99rem)").matches) revisionUi["revision-topics-panel"].open = false;
       revisionUi["active-topic-name"].focus();
@@ -245,7 +267,7 @@ async function changeSavedPassage(item, remove, button) {
   button.disabled = true;
   try {
     if (remove) {
-      await revisionRequest(`/topics/${topicId}/passages/${item.id}`, { method: "DELETE" });
+      await revisionRequest(revisionItemPath(topicId, item), { method: "DELETE" });
     } else {
       await saveToRevisionTopic(topicId, item);
     }
@@ -254,8 +276,7 @@ async function changeSavedPassage(item, remove, button) {
     const topic = await revisionRequest(`/topics/${topicId}`);
     if (refresh !== revisionRefresh || currentRevisionTopic?.id !== topicId) return;
     currentRevisionTopic = topic;
-    const summary = availableRevisionTopics.find((entry) => entry.id === topicId);
-    if (summary) summary.saved_count = topic.passages.length;
+    syncRevisionTopicSummary(topic);
     renderRevisionTopics();
     renderRevisionPassages();
     showStatus(revisionUi["revision-status"], remove ? "Removed from topic." : `Saved to ${topic.name}.`);
@@ -302,18 +323,24 @@ function setTopicEditorBusy(busy) {
 
 function startRevisionStudy(cards) {
   if (!cards.length || !currentRevisionTopic) return;
-  revisionStudy = { cards, index: 0, missed: [], busy: false, topicId: currentRevisionTopic.id, topicName: currentRevisionTopic.name };
+  const includesImages = cards.some((card) => card.mask);
+  revisionStudy = { cards, index: 0, missed: [], busy: false, includesImages, topicId: currentRevisionTopic.id, topicName: currentRevisionTopic.name };
+  revisionUi["revision-study-title"].textContent = includesImages ? "Review topic" : "Review passages";
+  revisionUi["retry-revision-study"].textContent = includesImages ? "Practice missed cards" : "Practice missed passages";
   if (!revisionUi["revision-study"].open) revisionUi["revision-study"].showModal();
   showRevisionStudyCard();
 }
 
 function showRevisionStudyCard() {
-  const { cards, index, missed, topicName } = revisionStudy;
+  const session = revisionStudy;
+  const { cards, index, missed, topicName, includesImages } = session;
   const card = cards[index];
   revisionUi["revision-study-meter"].max = cards.length;
   revisionUi["revision-study-meter"].value = index;
   revisionUi["revision-study-card"].hidden = !card;
   revisionUi["retry-revision-study"].hidden = !!card || !missed.length;
+  revisionUi["revision-study-picture"].hidden = true;
+  revisionUi["revision-study-image"].removeAttribute("src");
   showStatus(revisionUi["revision-study-status"], "");
   if (!card) {
     showStatus(revisionUi["revision-study-progress"], `Review complete. ${cards.length - missed.length} recalled, ${missed.length} to practice.`);
@@ -321,6 +348,18 @@ function showRevisionStudyCard() {
     return;
   }
 
+  revisionUi["revision-study-answer"].hidden = true;
+  revisionUi["show-revision-answer"].hidden = false;
+  revisionUi["show-revision-answer"].disabled = !!card.mask;
+  revisionUi["revision-study-excerpt"].hidden = !!card.mask;
+  revisionUi["revision-study-source"].textContent = `${card.title}${card.excerpt_changed ? " · Earlier transcript" : ""}`;
+  showStatus(revisionUi["revision-study-progress"], `${includesImages ? "Card" : "Passage"} ${index + 1} of ${cards.length}`);
+  if (card.mask) showImageStudyCard(session, card);
+  else showPassageStudyCard(card, topicName);
+  revisionUi["revision-study-prompt"].focus();
+}
+
+function showPassageStudyCard(card, topicName) {
   const terms = new Set(topicName.toLowerCase().match(/\p{L}{4,}/gu) ?? []);
   const findTerm = /[\p{L}\p{N}]+/gu;
   const matches = [...card.excerpt.matchAll(findTerm)];
@@ -328,14 +367,29 @@ function showRevisionStudyCard() {
   const clue = revisionUi["revision-study-clue"];
   clue.hidden = !term;
   clue.textContent = term ? card.excerpt.replace(findTerm, (word) => word.toLowerCase() === term ? "______" : word) : "";
-  revisionUi["revision-study-source"].textContent = `${card.title}${card.excerpt_changed ? " · Earlier transcript" : ""}`;
   revisionUi["revision-study-prompt"].textContent = term ? "Fill in the missing term" : `Recall the passage about ${topicName}`;
   revisionUi["revision-study-excerpt"].replaceChildren();
   fillExcerpt(revisionUi["revision-study-excerpt"], card.excerpt, term ? [term] : []);
-  revisionUi["revision-study-answer"].hidden = true;
-  revisionUi["show-revision-answer"].hidden = false;
-  showStatus(revisionUi["revision-study-progress"], `Passage ${index + 1} of ${cards.length}`);
-  revisionUi["revision-study-prompt"].focus();
+}
+
+async function showImageStudyCard(session, card) {
+  const image = revisionUi["revision-study-image"];
+  revisionUi["revision-study-clue"].hidden = true;
+  revisionUi["revision-study-prompt"].textContent = card.prompt || "What belongs here?";
+  revisionUi["revision-study-mask"].hidden = false;
+  positionRecallMask(revisionUi["revision-study-mask"], card.mask);
+  image.alt = "Handwritten scan with the answer covered";
+  image.src = `/revision${revisionItemPath(session.topicId, card)}/image`;
+  showStatus(revisionUi["revision-study-status"], "Opening study image…");
+  try {
+    await image.decode();
+    if (revisionStudy !== session) return;
+    revisionUi["revision-study-picture"].hidden = false;
+    revisionUi["show-revision-answer"].disabled = false;
+    showStatus(revisionUi["revision-study-status"], "");
+  } catch {
+    if (revisionStudy === session) showStatus(revisionUi["revision-study-status"], "The study image could not load. Reopen the review to try again.", true);
+  }
 }
 
 async function rateRevisionStudy(rating) {
@@ -346,15 +400,14 @@ async function rateRevisionStudy(rating) {
   session.busy = true;
   for (const key of buttons) revisionUi[key].disabled = true;
   try {
-    await revisionRequest(`/topics/${session.topicId}/passages/${card.id}/review`, { method: "PUT", body: { rating } });
+    await revisionRequest(`${revisionItemPath(session.topicId, card)}/review`, { method: "PUT", body: { rating } });
     card.review_state = rating;
     if (rating === "again") session.missed.push(card);
     const active = currentRevisionTopic;
     if (active?.id === session.topicId) {
-      const item = active.passages.find((item) => item.id === card.id);
+      const item = (card.mask ? active.image_cards : active.passages).find((item) => item.id === card.id);
       if (item) item.review_state = rating;
-      const summary = availableRevisionTopics.find((topic) => topic.id === active.id);
-      if (summary) summary.missed_count = active.passages.filter((item) => item.review_state === "again").length;
+      syncRevisionTopicSummary(active);
       renderRevisionPassages();
       renderRevisionTopics();
     }
@@ -390,7 +443,8 @@ async function openRevisionSource(item) {
   revisionSourceController = controller;
   revisionSource = { item, revision: null };
   revisionUi["revision-source-title"].textContent = item.title;
-  revisionUi["revision-source-excerpt"].textContent = item.excerpt || "Whole scan";
+  revisionUi["revision-source-excerpt"].textContent = item.excerpt || item.prompt || "Whole scan";
+  revisionUi["revision-source-recall"].hidden = revisionUi["revision-study"].open;
   revisionUi["revision-full-scan"].href = `/pages/${item.page_id}/image`;
   revisionUi["revision-original"].hidden = !item.original_format;
   revisionUi["revision-original"].href = `/pages/${item.page_id}/original`;
@@ -471,20 +525,27 @@ revisionUi["locate-revision-source"].addEventListener("click", async () => {
 });
 
 revisionUi["revision-source-zoom"].addEventListener("click", () => zoomRevisionSource(!revisionSource?.zoomed));
-revisionUi["start-revision-study"].addEventListener("click", () => startRevisionStudy(currentRevisionTopic.passages.filter((item) => item.excerpt)));
-revisionUi["study-missed-passages"].addEventListener("click", () => startRevisionStudy(currentRevisionTopic.passages.filter((item) => item.review_state === "again")));
+revisionUi["start-revision-study"].addEventListener("click", () => startRevisionStudy(revisionItems().filter((item) => item.mask || item.excerpt)));
+revisionUi["study-missed-passages"].addEventListener("click", () => startRevisionStudy(revisionItems().filter((item) => item.review_state === "again")));
 revisionUi["retry-revision-study"].addEventListener("click", () => startRevisionStudy(revisionStudy.missed));
 revisionUi["close-revision-study"].addEventListener("click", () => revisionUi["revision-study"].close());
 revisionUi["revision-study"].addEventListener("cancel", (event) => { if (revisionStudy?.busy) event.preventDefault(); });
 revisionUi["revision-study"].addEventListener("close", () => {
   revisionStudy = null;
+  revisionUi["revision-study-image"].removeAttribute("src");
   revisionUi["start-revision-study"].focus();
 });
 revisionUi["show-revision-answer"].addEventListener("click", () => {
   revisionUi["revision-study-clue"].hidden = true;
   revisionUi["show-revision-answer"].hidden = true;
   revisionUi["revision-study-answer"].hidden = false;
-  revisionUi["revision-study-excerpt"].focus();
+  if (revisionStudy.cards[revisionStudy.index].mask) {
+    revisionUi["revision-study-mask"].hidden = true;
+    revisionUi["revision-study-image"].alt = "Handwritten scan with the answer revealed";
+    revisionUi["study-view-source"].focus();
+  } else {
+    revisionUi["revision-study-excerpt"].focus();
+  }
 });
 revisionUi["study-view-source"].addEventListener("click", () => openRevisionSource(revisionStudy.cards[revisionStudy.index]));
 revisionUi["revision-study-again"].addEventListener("click", () => rateRevisionStudy("again"));
@@ -559,6 +620,11 @@ revisionUi["revision-collect-form"].addEventListener("submit", async (event) => 
   }
 });
 revisionUi["close-revision-source"].addEventListener("click", () => revisionUi["revision-source"].close());
+revisionUi["revision-source-recall"].addEventListener("click", () => {
+  const { page_id: id, title, subject } = revisionSource.item;
+  revisionUi["revision-source"].close();
+  openHideRecall({ id, title, subject });
+});
 revisionUi["show-find-passages"].addEventListener("click", () => {
   showRevisionPanel(false);
   if (!revisionUi["revision-search-status"].textContent) searchRevisionPassages();
@@ -592,7 +658,7 @@ revisionUi["topic-form"].addEventListener("submit", async (event) => {
 });
 
 revisionUi["remove-topic"].addEventListener("click", async () => {
-  if (!editingRevisionTopic || !window.confirm("Remove this topic and its saved passages?")) return;
+  if (!editingRevisionTopic || !window.confirm("Remove this topic and its saved passages and cards?")) return;
   setTopicEditorBusy(true);
   try {
     await revisionRequest(`/topics/${editingRevisionTopic}`, { method: "DELETE" });
