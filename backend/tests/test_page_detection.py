@@ -1,4 +1,5 @@
 import unittest
+from unittest.mock import patch
 
 import cv2
 import numpy as np
@@ -49,6 +50,23 @@ def open_notebook_photo(facing_margin: int = 0) -> tuple[np.ndarray, np.ndarray]
     for y in range(360, 800, 43):
         cv2.putText(photo, "Study notes", (210, y), cv2.FONT_HERSHEY_SIMPLEX, 0.78, 48, 2)
     return photo, complete_page
+
+
+def shadowed_page_photo(corners: np.ndarray, *, printed_border: bool = False) -> np.ndarray:
+    page = np.full((640, 480), 219, dtype=np.uint8)
+    for y in range(27, 599, 25):
+        cv2.line(page, (12, y), (469, y), 211, 1)
+    for week, y in enumerate(range(73, 598, 37), 1):
+        cv2.putText(page, f"Week {week}: class notes", (38, y),
+                    cv2.FONT_HERSHEY_SIMPLEX, 0.6, 44, 1, cv2.LINE_AA)
+    if printed_border:
+        cv2.rectangle(page, (30, 28), (454, 616), 158, 3)
+    y, x = np.ogrid[:640, :480]
+    shade = 39 if printed_border else 49
+    shaded = np.clip(page.astype(np.int16) - shade * (x + 0.14 * y > 258), 0, 255).astype(np.uint8)
+    transform = cv2.getPerspectiveTransform(np.float32([[0, 0], [479, 0], [479, 639], [0, 639]]), corners)
+    gray = cv2.warpPerspective(shaded, transform, (800, 1040), borderValue=194)
+    return cv2.cvtColor(gray, cv2.COLOR_GRAY2BGR)
 
 
 class PageDetectionTests(unittest.TestCase):
@@ -102,6 +120,34 @@ class PageDetectionTests(unittest.TestCase):
         result = detect_page(low_contrast_photo(corners))
         self.assertIsNotNone(result)
         self.assertLess(np.max(np.linalg.norm(result - corners, axis=1)), 12)
+
+    def test_recovers_a_skewed_page_across_a_hard_shadow(self):
+        corners = np.float32([[187, 168], [637, 80], [693, 881], [112, 906]])
+        result = scan_page(shadowed_page_photo(corners))
+
+        self.assertIsNotNone(result.corners)
+        intersection, _ = cv2.intersectConvexConvex(corners, result.corners)
+        union = cv2.contourArea(corners) + cv2.contourArea(result.corners) - intersection
+        self.assertGreater(intersection / union, 0.92)
+
+    def test_keeps_both_halves_when_rotated_views_disagree_on_a_shadow(self):
+        corners = np.float32([[212, 218], [680, 78], [752, 830], [266, 945]])
+        photo = shadowed_page_photo(corners, printed_border=True)
+
+        result = scan_page(photo)
+
+        self.assertIsNone(result.corners)
+        self.assertEqual(result.clean.shape, photo.shape[:2])
+
+    def test_learned_outline_does_not_extend_a_crop_past_a_confirmed_spiral(self):
+        photo, corners = open_notebook_photo()
+        larger = corners.astype(np.float32)
+        larger[[0, 3], 0] -= 70
+        with patch("backend.app.pipeline.scan.predict_page", return_value=(larger, 4)):
+            result = scan_page(cv2.cvtColor(photo, cv2.COLOR_GRAY2BGR))
+
+        self.assertIsNotNone(result.corners)
+        self.assertLess(np.max(np.linalg.norm(result.corners - corners, axis=1)), 21)
 
     def test_keeps_full_frame_when_paper_continues_past_a_printed_border(self):
         photo = np.full((640, 500), 40, dtype=np.uint8)

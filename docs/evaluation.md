@@ -134,6 +134,49 @@ Use the crop evaluator with the local labels to reproduce the handwriting result
 .venv/bin/python -m ml.evaluate_crop --split holdout --annotations results/public-benchmark/gnhk-faint-validation-corners.json
 ```
 
+### Automatic cropping on Linux hosting
+
+The hosted scanner uses the bundled Scanic DocCornerNet LEAN model through
+OpenCV to check candidate page corners in four rotations. It aligns those
+corners to the visible paper edges and keeps a small margin. Three agreeing
+views, supported edges, and a content check are required to apply a learned
+crop. An uncertain outline is offered in **Review crop** while the full photo
+stays available. An outline supported by a spiral binding stays on the
+intended sheet when a learned candidate extends onto the facing page.
+[Model card](https://github.com/marquaye/scanic/blob/7fbb23531b84e0faa97ab02142ac8cae0045bedd/scripts/ml-spike/model/doccornernet_lean_MODEL_CARD.md)
+
+The comparison started from the previous hosted build (`c10aeb8`) and used
+the OpenCV path without Apple Vision. A fresh sample of 224 GNHK handwriting
+photos was selected from the 515-row train split of the published page-level
+repack with `sorted(random.Random(221226).sample(range(515), 224))`.
+Word retention counts a handwritten annotation as lost if more than half its
+polygon is outside an automatic crop. That measures preservation of writing,
+while the corner-labeled photos measure crop accuracy. Automatic crops rose
+from 20 to 23, and review suggestions rose from 12 to 35. Neither build
+removed more than half of any of the 12,838 handwritten word annotations.
+[GNHK dataset](https://github.com/GoodNotes/GNHK-dataset)
+· [Page-level annotations](https://huggingface.co/datasets/radhakrishnadeshpande/gnhk-pagelevel)
+
+In the existing 100-photo handwriting benchmark, both builds passed the
+10 labeled page crops and kept all 90 labeled full frames. The same 12
+individual SmartDoc photos passed in both builds. Across all 588 frames in
+the three official SmartDoc sample clips, crops with IoU of at least 0.85
+rose from 548 to 554. SmartDoc is a regression comparison with recurring
+documents across frames. [Official SmartDoc sample and annotations](https://smartdoc.univ-lr.fr/smartdoc-2015-challenge-1/smartdoc-2015-challenge-1-dataset/)
+
+In 96 controlled scenes made using public handwriting samples, the number
+of complete pages with automatic crop IoU of at least 0.85 rose from 19 to
+43 out of 80. The number of automatic crops that omitted more than 10% of
+the page fell from eight to one. Both versions kept the full image on all
+16 deliberately clipped pages.
+
+A separate check on 14 saved phone photos found six automatic crops in each
+version. One crop moved from the table or laptop edge to the paper edge,
+and three photos that previously had no outline gained a review suggestion.
+These phone photos had no manual corner labels. A password-protected
+Android Chrome emulation tested two pages end to end with Tesseract, including
+automatic crop, manual confirmation, saving, and reopening the library.
+
 ## Meaning search
 
 Sixteen synthetic study notes across four subjects were tested with 16 natural-language questions and four exact-phrase controls. Meaning search ranked the expected page first for 17 of 20 queries and within the first three for all 20. The exact-substring search returned the target first for four queries. The benchmark used one labeled target per query and clean reference text.

@@ -9,6 +9,7 @@ import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
 from backend.app.pipeline.border_lines import find_gapped_outline
+from backend.app.pipeline.page_model import overlap, predict_page, refine_page_border
 
 LARGE_PAGE_FRACTION = 0.20
 PageEstimator = Callable[[NDArray[np.uint8]], list[NDArray[np.float32]]]
@@ -89,6 +90,19 @@ def choose_page_crop(
         gray, (max(1, round(width * scale)), max(1, round(height * scale))),
         interpolation=cv2.INTER_AREA,
     )
+    crop, suggestion = choose_classical_crop(preview, bgr, estimate_page)
+    if bgr is not None:
+        crop, suggestion = refine_automatic_crop(preview, bgr, crop, suggestion)
+    original_scale = np.float32([width, height]) / np.float32(preview.shape[::-1])
+    return (
+        None if crop is None else crop * original_scale,
+        None if suggestion is None else suggestion * original_scale,
+    )
+
+
+def choose_classical_crop(
+    preview: NDArray[np.uint8], bgr: NDArray[np.uint8] | None, estimate_page: PageEstimator | None,
+) -> tuple[NDArray[np.float32] | None, NDArray[np.float32] | None]:
     best = find_page_outline(preview)
     if best is None or cv2.contourArea(best) <= LARGE_PAGE_FRACTION * preview.size:
         # A faint outline around a larger page should take precedence over small details.
@@ -108,11 +122,9 @@ def choose_page_crop(
         best = find_faint_outline(preview)
     if best is None:
         best = find_spiral_page(preview)
-    frame_size = np.array(preview.shape[::-1], dtype=np.float32)
-    original_scale = np.array([width, height], dtype=np.float32) / frame_size
     safe_outline = best is not None and not crop_excludes_ink(preview, best)
     if safe_outline and has_light_paper_edges(preview, best):
-        return (None, None) if paper_reaches_frame(preview, best) else (best * original_scale, None)
+        return (None, None) if paper_reaches_frame(preview, best) else (best, None)
 
     bound_page = find_page_by_binding(preview)
     if bound_page is not None and (not safe_outline or completes_outline(best, bound_page)):
@@ -136,8 +148,62 @@ def choose_page_crop(
         return None, None
     if paper_reaches_frame(preview, best):
         return None, None
-    original_points = best * original_scale
-    return (original_points, None) if safe_outline else (None, original_points)
+    return (best, None) if safe_outline else (None, best)
+
+
+def refine_automatic_crop(
+    preview: NDArray[np.uint8], bgr: NDArray[np.uint8],
+    crop: NDArray[np.float32] | None, suggestion: NDArray[np.float32] | None,
+) -> tuple[NDArray[np.float32] | None, NDArray[np.float32] | None]:
+    """Use learned corners when they agree with the photographed page edges."""
+    learned, matches = predict_page(bgr)
+    if learned is None:
+        return crop, suggestion
+
+    scale = min(1.0, 1000 / max(preview.shape))
+    shape = tuple(round(size * scale) for size in preview.shape[::-1])
+    reduced = cv2.resize(preview, shape, interpolation=cv2.INTER_AREA)
+    from_preview = np.float32(shape) / np.float32(preview.shape[::-1])
+    candidate = order_corners(learned * (np.float32(shape) / np.float32(bgr.shape[1::-1])))
+    candidate, strengths = refine_page_border(reduced, candidate)
+    supported = sum(strength >= 6 for strength in strengths)
+    strong = sum(strength >= 12 for strength in strengths)
+
+    expands = False
+    if crop is not None:
+        previous = crop * from_preview
+        shared, _ = cv2.intersectConvexConvex(previous, candidate)
+        previous_area = cv2.contourArea(previous)
+        adds_paper = shared >= 0.94 * previous_area and cv2.contourArea(candidate) >= 1.07 * previous_area
+        if adds_paper:
+            bound_page = find_page_by_binding(reduced)
+            if bound_page is not None and overlap(previous, bound_page) >= 0.85:
+                return crop, suggestion
+        # A shadow or printed box can produce a convincing contour inside the actual page.
+        expands = (
+            adds_paper and matches >= 3 and strong >= 2 and cv2.contourArea(candidate) >= 1.28 * previous_area
+        )
+        if not expands:
+            if not 0.73 <= overlap(previous, candidate) <= 0.975 or supported < 3 or strong < 2:
+                return crop, suggestion
+            _, previous_strengths = refine_page_border(reduced, previous)
+            if sum(strengths) < 0.82 * sum(previous_strengths):
+                return crop, suggestion
+
+    if paper_reaches_frame(reduced, candidate):
+        return crop, suggestion
+    # Retain a narrow margin for writing close to a worn or curved paper edge.
+    center = candidate.mean(axis=0)
+    padded = np.clip(center + 1.023 * (candidate - center), 0, np.float32(shape) - 1)
+    edge_margin = np.minimum(candidate, np.float32(shape) - 1 - candidate).min()
+    if (
+        matches >= 3 and edge_margin >= 0.024 * min(reduced.shape) and supported >= 3 and strong >= 2
+        and min(strengths) >= 4 and not crop_excludes_ink(reduced, padded)
+    ):
+        return padded / from_preview, None
+    if expands or (crop is None and suggestion is None and (matches >= 3 or supported >= 2)):
+        return None, padded / from_preview
+    return crop, suggestion
 
 
 def choose_estimated_page(
