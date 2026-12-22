@@ -1,6 +1,10 @@
 const scanWorkspace = document.querySelector("#scan-workspace");
-const libraryWorkspace = document.querySelector("#library");
-const revisionWorkspace = document.querySelector("#revise");
+const workspaces = new Map([
+  ["#home", document.querySelector("#home")],
+  ["#scan", scanWorkspace],
+  ["#library", document.querySelector("#library")],
+  ["#revise", document.querySelector("#revise")],
+]);
 const workspaceLinks = [...document.querySelectorAll(".site-nav a")];
 const scanMode = document.querySelector("#scan-mode");
 const multipleMode = document.querySelector("#mode-multiple");
@@ -98,15 +102,19 @@ let manualCorners = null;
 let rotation = 0;
 
 function showWorkspace(event) {
-  const hash = window.location.hash.split("/")[0];
-  const anchor = hash === "#library" || hash === "#revise" ? hash : "#scan";
-  const workspace = { "#scan": scanWorkspace, "#library": libraryWorkspace, "#revise": revisionWorkspace }[anchor];
+  let hash = window.location.hash.split("/")[0];
+  const resumingScan = !hash && (new URLSearchParams(window.location.search).has("rescan") || readScanSession("camera"));
+  if (resumingScan) {
+    hash = "#scan";
+    window.history.replaceState(window.history.state, "", hash);
+  }
+  const workspace = workspaces.get(hash || "#home") ?? scanWorkspace;
   const changed = workspace.hidden;
-  for (const panel of [scanWorkspace, libraryWorkspace, revisionWorkspace]) {
+  for (const panel of workspaces.values()) {
     panel.hidden = panel !== workspace;
   }
   for (const link of workspaceLinks) {
-    if (link.hash === anchor) link.setAttribute("aria-current", "page");
+    if (workspaces.get(link.hash) === workspace) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
   }
   if (event && changed) {
@@ -826,7 +834,7 @@ async function refreshLibrary(expandedId) {
         originalPhoto.textContent = "Download original";
         const rescan = document.createElement("a");
         rescan.className = "download";
-        rescan.href = `/?rescan=${encodeURIComponent(page.id)}`;
+        rescan.href = `/?rescan=${encodeURIComponent(page.id)}#scan`;
         rescan.target = "_blank";
         rescan.rel = "noopener";
         rescan.textContent = "Rescan original";

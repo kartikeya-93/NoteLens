@@ -8,11 +8,11 @@
     <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
     <link rel="icon" type="image/png" sizes="192x192" href="/assets/icon-192.png">
     <link rel="apple-touch-icon" href="/assets/icon-192.png">
-    <link rel="stylesheet" href="/assets/scan.css?v=25">
+    <link rel="stylesheet" href="/assets/scan.css?v=26">
     <link rel="stylesheet" href="/assets/revision.css?v=25">
     <script src="/assets/pdf-selection.js" defer></script>
     <script src="/assets/scan-recovery.js" defer></script>
-    <script src="/assets/scan.js?v=25" defer></script>
+    <script src="/assets/scan.js?v=26" defer></script>
     <script src="/assets/revision.js?v=25" defer></script>
     <script src="/assets/document-draft.js?v=22" defer></script>
     <script src="/assets/restore-library.js" defer></script>
@@ -23,12 +23,13 @@
   <body>
     <header class="site-header">
       <div class="shell">
-        <a class="brand" href="#scan">
+        <a class="brand" href="#home">
           <span class="brand-mark" aria-hidden="true"></span>
           NoteLens
         </a>
         <nav class="site-nav" aria-label="Workspace">
-          <a href="#scan" aria-current="page"><span class="nav-icon nav-scan" aria-hidden="true"></span>Scan</a>
+          <a href="#home" aria-current="page"><span class="nav-icon nav-home" aria-hidden="true"></span>Home</a>
+          <a href="#scan"><span class="nav-icon nav-scan" aria-hidden="true"></span>Scan</a>
           <a href="#library"><span class="nav-icon nav-library" aria-hidden="true"></span>Library</a>
           <a href="#revise"><span class="nav-icon nav-revise" aria-hidden="true"></span>Revise</a>
         </nav>
@@ -40,7 +41,44 @@
       <p class="connection-status" id="connection-status" role="status" hidden>
         Offline. Connect to the NoteLens server to scan or open saved pages.
       </p>
-      <div id="scan-workspace">
+      <section id="home" aria-labelledby="home-title">
+        <header class="home-intro">
+          <h1 id="home-title" tabindex="-1">Make your handwritten notes searchable</h1>
+          <p>Turn notebook photos into clean scans you can find and study later.</p>
+          <a class="button button-primary" href="#scan">Start a scan</a>
+        </header>
+        <ul class="home-workflows">
+          <li>
+            <a href="#scan" aria-labelledby="home-scan-title" aria-describedby="home-scan-description">
+              <span class="home-tool-icon" aria-hidden="true"><span class="nav-icon nav-scan"></span></span>
+              <div>
+                <h2 id="home-scan-title">Scan</h2>
+                <p id="home-scan-description">Take or upload a photo. Clean up one page or build a multi-page PDF.</p>
+              </div>
+            </a>
+          </li>
+          <li>
+            <a href="#library" aria-labelledby="home-library-title" aria-describedby="home-library-description">
+              <span class="home-tool-icon" aria-hidden="true"><span class="nav-icon nav-library"></span></span>
+              <div>
+                <h2 id="home-library-title">Library</h2>
+                <p id="home-library-description">Find saved pages by title or text. For handwriting, tap <strong>Read text</strong> during a scan.</p>
+              </div>
+            </a>
+          </li>
+          <li>
+            <a href="#revise" aria-labelledby="home-revise-title" aria-describedby="home-revise-description">
+              <span class="home-tool-icon" aria-hidden="true"><span class="nav-icon nav-revise"></span></span>
+              <div>
+                <h2 id="home-revise-title">Revise</h2>
+                <p id="home-revise-description">Find passages in your scans, save them by topic, and quiz yourself.</p>
+              </div>
+            </a>
+          </li>
+        </ul>
+      </section>
+
+      <div id="scan-workspace" hidden>
         <section id="scan" aria-labelledby="scan-title">
           <h1 id="scan-title" tabindex="-1">Scan a notebook page</h1>
           <fieldset class="scan-mode" id="scan-mode">
@@ -171,7 +209,7 @@
         </form>
       </div>
 
-      <section class="library-section" id="library" aria-labelledby="library-title">
+      <section class="library-section" id="library" aria-labelledby="library-title" hidden>
         <header class="library-heading">
           <h2 id="library-title" tabindex="-1">Library</h2>
         </header>

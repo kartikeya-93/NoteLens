@@ -100,7 +100,8 @@ From the project root, start the local API:
 .venv/bin/python -m uvicorn backend.app.main:app --host 127.0.0.1
 ```
 
-Open [NoteLens](http://127.0.0.1:8000/), choose or drop a photo, and click
+Open [NoteLens](http://127.0.0.1:8000/) for a short guide to Scan, Library,
+and Revise. Select **Start a scan**, choose or drop a photo, and click
 **Scan photo**. Compare the original with the result, then use **Download PNG**
 to save it. Uploads can be up to 20 MiB and 25 megapixels.
 
