@@ -222,19 +222,22 @@ weights only. Queries and note text are processed on your machine.
 
 ### Revise by Topic
 
-Open **Revise** and create a topic from your syllabus, with an optional subject.
-The topic list shows which topics have keyword matches in your notes and how
-many passages you have saved. **Read saved scans** makes older pages without
-a transcript searchable. **Find passages** starts with the topic name.
-Search a related question to see excerpts from the saved transcripts alongside
-their scans. Meaning search uses the local MiniLM model when available and
-falls back to keywords otherwise.
+Open **Revise** to search all your saved scans. **Read saved scans** makes older
+pages without a transcript searchable. Save a result into an existing topic or
+create a topic from it. A topic can have an optional subject that narrows its
+search. Meaning search uses the local MiniLM model when available and falls
+back to keywords otherwise.
 
 Save a passage or an entire matching scan to the topic, then reopen it under
 **Saved passages**. **View source** opens the scan alongside the excerpt.
-**Locate passage on scan** highlights matching lines when the local OCR
-engine can find them in the image. Topic collections are included in library
-backups.
+**Locate passage on scan** zooms to matching lines when the local OCR engine
+finds them in the image. Use **Fit page** to return to the whole scan.
+
+Under **Saved passages**, use **Start review** to try recalling each saved
+excerpt before revealing it. Open the scan from the answer to verify it against
+the handwriting. Use **Again** or **Got it** to mark how well you recalled it.
+**Review missed** starts a session with passages you last marked **Again**.
+Library backups include topics, saved passages, and their latest ratings.
 
 The workspace uses `POST /scan`, available in the [API reference](http://127.0.0.1:8000/docs).
 The endpoint returns a PNG. `X-Page-Detected` reports whether an automatic crop

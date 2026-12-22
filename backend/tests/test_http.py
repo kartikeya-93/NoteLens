@@ -143,6 +143,19 @@ class HttpTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(library.page(edited_id)["transcript"], "A corrected transcript.")
         self.assertEqual((await self.http.get("/revision/unread")).json(), [])
 
+    async def test_revision_keeps_context_after_an_ocr_line_with_the_match(self):
+        transcript = "Notes from this morning\nThe transmitter was put in the next room.\nWatson was stationed\nwith the receiver by the door."
+        app.state.library.save(uuid4(), "Lab notes", transcript, self.original)
+        response = await self.http.get("/revision/search", params={"q": "Watson", "mode": "keywords"})
+        passage = response.json()["results"][0]["excerpt"]
+        self.assertIn("Watson was stationed\nwith the receiver by the door.", passage)
+        self.assertIn(passage, transcript)
+
+        last_page = "They placed the receiver near the door.\nThen I called to Watson."
+        app.state.library.save(uuid4(), "Experiment log", last_page, self.original, "Engineering")
+        response = await self.http.get("/revision/search", params={"q": "Watson", "mode": "keywords", "subject": "Engineering"})
+        self.assertEqual(response.json()["results"][0]["excerpt"], last_page)
+
     async def test_revision_topics_restore_with_library_and_merge_under_existing_topic(self):
         library = app.state.library
         page_id = uuid4()
@@ -151,7 +164,11 @@ class HttpTests(unittest.IsolatedAsyncioTestCase):
         labels = {"name": "Connectivity", "subject": "Graph Theory"}
         original_topic = (await self.http.post("/revision/topics", json=labels)).json()["id"]
         attachment = {"page_id": str(page_id), "excerpt": excerpt}
-        self.assertEqual((await self.http.post(f"/revision/topics/{original_topic}/passages", json=attachment)).status_code, 200)
+        original_url = f"/revision/topics/{original_topic}/passages"
+        saved = await self.http.post(original_url, json=attachment)
+        self.assertEqual(saved.status_code, 200)
+        review_url = f"{original_url}/{saved.json()['id']}/review"
+        self.assertEqual((await self.http.put(review_url, json={"rating": "again"})).status_code, 204)
         backup = (await self.http.get("/library.sqlite3")).content
         self.assertEqual((await self.http.delete(f"/revision/topics/{original_topic}")).status_code, 204)
         new_topic = (await self.http.post("/revision/topics", json=labels)).json()["id"]
@@ -166,10 +183,18 @@ class HttpTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(restored.json(), {"added": 0, "skipped": 1})
         listed, = (await self.http.get("/revision/topics")).json()
         self.assertEqual(listed["id"], new_topic)
+        self.assertEqual(listed["missed_count"], 1)
         detail_url = f"/revision/topics/{new_topic}"
         passage, = (await self.http.get(detail_url)).json()["passages"]
         self.assertEqual(passage["title"], "Edited lecture 7")
         self.assertEqual(passage["excerpt"], excerpt)
+        self.assertEqual(passage["review_state"], "again")
+        review_url = f"{detail_url}/passages/{passage['id']}/review"
+        self.assertEqual((await self.http.put(review_url, json={"rating": "easy"})).status_code, 422)
+        self.assertEqual((await self.http.put(review_url, json={"rating": "got_it"})).status_code, 204)
+        await self.http.post("/library/restore", content=backup, headers=headers)
+        self.assertEqual((await self.http.get(detail_url)).json()["passages"][0]["review_state"], "got_it")
+        self.assertEqual((await self.http.get("/revision/topics")).json()[0]["missed_count"], 0)
         renamed = await self.http.patch(detail_url, json={"name": "Paths and cuts", "subject": "Graph Theory"})
         self.assertEqual(renamed.status_code, 204)
         self.assertEqual((await self.http.get(detail_url)).json()["name"], "Paths and cuts")
@@ -177,6 +202,30 @@ class HttpTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(removed.status_code, 204)
         self.assertEqual((await self.http.get(detail_url)).json()["passages"], [])
         self.assertEqual(library.image(page_id), self.original)
+
+    async def test_revision_restores_topics_from_before_review_and_skips_whole_scans(self):
+        library = app.state.library
+        page_id = uuid4()
+        excerpt = "A graph with no cycles is acyclic."
+        library.save(page_id, "Definitions", excerpt, self.original)
+        topic = (await self.http.post("/revision/topics", json={"name": "Graphs"})).json()
+        detail_url = f"/revision/topics/{topic['id']}"
+        for text in (excerpt, ""):
+            saved = await self.http.post(f"{detail_url}/passages", json={"page_id": str(page_id), "excerpt": text})
+        whole_scan = saved.json()["id"]
+        review = await self.http.put(f"{detail_url}/passages/{whole_scan}/review", json={"rating": "again"})
+        self.assertEqual(review.status_code, 404)
+
+        backup = self.directory / "older-topics.sqlite3"
+        library.backup(backup)
+        with closing(sqlite3.connect(backup)) as connection, connection:
+            connection.execute("ALTER TABLE revision_passages DROP COLUMN review_state")
+        await self.http.delete(detail_url)
+        restored = await self.http.post("/library/restore", content=backup.read_bytes(), headers={"Content-Type": BACKUP_MEDIA_TYPE})
+        self.assertEqual(restored.status_code, 200)
+        passages = (await self.http.get(detail_url)).json()["passages"]
+        self.assertCountEqual([passage["excerpt"] for passage in passages], [excerpt, ""])
+        self.assertEqual([passage["review_state"] for passage in passages], ["", ""])
 
     async def test_hosted_password_protects_library_and_preserves_same_origin_requests(self):
         auth = ("notelens", "hosted-test-password")

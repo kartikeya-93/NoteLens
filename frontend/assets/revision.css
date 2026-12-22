@@ -112,7 +112,6 @@
   min-width: 0;
 }
 
-#revision-empty p,
 .revision-topic-heading :is(h3, p) {
   margin: 0;
 }
@@ -207,8 +206,29 @@
   color: inherit;
 }
 
-#topic-dialog {
+#topic-dialog,
+.revision-modal {
   width: min(34rem, calc(100% - 1rem));
+}
+
+.revision-study-controls {
+  padding: 0.75rem;
+}
+
+#revision-study-meter {
+  display: block;
+  width: 100%;
+  margin-bottom: 1rem;
+  accent-color: var(--accent);
+}
+
+#revision-study-prompt {
+  font-size: 1.15rem;
+  overflow-wrap: anywhere;
+}
+
+.revision-study-rating {
+  margin-top: 0.75rem;
 }
 
 #revision-source {
@@ -221,9 +241,17 @@
 
 .revision-source-layout {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-items: start;
   gap: 1rem;
   margin-top: 0.8rem;
+}
+
+.revision-source-viewport {
+  overflow: auto;
+  max-height: min(62vh, var(--revision-focus-height, 62vh));
+  border-radius: 0.45rem;
+  background: var(--soft);
 }
 
 .revision-quote {

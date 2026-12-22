@@ -1,5 +1,5 @@
 const revisionUi = Object.fromEntries([
-  "revise", "revision-status", "revision-topic", "revision-empty", "active-topic-name", "active-topic-subject",
+  "revise", "revision-status", "revision-topic", "active-topic-name", "active-topic-subject",
   "revision-topics-panel", "revision-subject", "revision-topics-list", "revision-topics-status",
   "new-topic", "edit-topic", "topic-dialog", "topic-dialog-title", "topic-form", "topic-name", "topic-subject",
   "topic-dialog-status", "close-topic", "save-topic", "remove-topic",
@@ -10,6 +10,13 @@ const revisionUi = Object.fromEntries([
   "locate-revision-source", "revision-full-scan", "revision-original", "revision-source-status",
   "revision-source-figure", "revision-source-image", "revision-source-marks",
   "revision-unread", "revision-unread-status", "read-revision-scans", "stop-reading-scans",
+  "revision-collect-dialog", "revision-collect-form", "revision-target-topic", "revision-collect-status",
+  "revision-collect-new", "close-revision-collect", "save-revision-collect", "revision-source-viewport", "revision-source-zoom",
+  "revision-study-controls", "start-revision-study", "study-missed-passages", "revision-study", "close-revision-study",
+  "revision-study-progress", "revision-study-meter", "revision-study-card", "revision-study-source",
+  "revision-study-prompt", "revision-study-clue", "show-revision-answer", "revision-study-answer",
+  "revision-study-excerpt", "study-view-source", "revision-study-again", "revision-study-got-it",
+  "retry-revision-study", "revision-study-status",
 ].map((id) => [id, document.getElementById(id)]));
 
 let availableRevisionTopics = [];
@@ -26,6 +33,9 @@ let revisionSourceController = null;
 let unreadRevisionPages = [];
 let readingRevisionScans = false;
 let stopReadingScans = false;
+let passageToCollect = null;
+let passageForNewTopic = null;
+let revisionStudy = null;
 
 async function revisionRequest(path, { method = "GET", body, signal } = {}) {
   const response = await fetch(`/revision${path}`, {
@@ -57,7 +67,8 @@ function renderRevisionTopics() {
     title.textContent = topic.name;
     const count = topic.matching_pages;
     const coverage = count ? `${count} ${count === 1 ? "page" : "pages"} with keyword matches` : "No keyword matches";
-    summary.textContent = [topic.subject, `${topic.saved_count} saved`, coverage].filter(Boolean).join(" · ");
+    const missed = topic.missed_count ? `${topic.missed_count} to review` : "";
+    summary.textContent = [topic.subject, `${topic.saved_count} saved`, missed, coverage].filter(Boolean).join(" · ");
     link.append(title, summary);
     row.append(link);
     return row;
@@ -132,6 +143,10 @@ function renderRevisionPassages() {
   renderRevisionCards(revisionUi["revision-results"], revisionMatches, false);
   revisionUi["show-saved-passages"].textContent = `Saved passages (${saved.length})`;
   showStatus(revisionUi["revision-saved-status"], saved.length ? "" : "Save passages from your search to review them here.");
+  const missed = saved.filter((item) => item.review_state === "again").length;
+  revisionUi["revision-study-controls"].hidden = !saved.some((item) => item.excerpt);
+  revisionUi["study-missed-passages"].hidden = !missed;
+  revisionUi["study-missed-passages"].textContent = `Review missed (${missed})`;
 }
 
 async function openRevisionWorkspace() {
@@ -142,11 +157,12 @@ async function openRevisionWorkspace() {
   const controller = new AbortController();
   revisionRouteController = controller;
   const hashTopic = window.location.hash.split("/")[1];
-  const id = hashTopic || lastRevisionTopic;
+  const id = hashTopic === "all" ? null : hashTopic || lastRevisionTopic;
   currentRevisionTopic = null;
   revisionMatches = [];
   revisionUi["revision-topic"].hidden = true;
-  revisionUi["revision-empty"].hidden = true;
+  revisionUi["revision-find"].hidden = true;
+  revisionUi["revision-saved"].hidden = true;
   showStatus(revisionUi["revision-status"], "Loading topics…");
   showStatus(revisionUi["revision-search-status"], "");
 
@@ -176,8 +192,10 @@ async function openRevisionWorkspace() {
       if (!saved) searchRevisionPassages();
     } else {
       lastRevisionTopic = null;
-      revisionUi["revision-empty"].hidden = false;
-      revisionUi["revision-topics-panel"].open = true;
+      revisionUi["revision-query"].value = "";
+      showRevisionPanel(false);
+      renderRevisionPassages();
+      revisionUi["revision-topics-panel"].open = !!topics.length && !window.matchMedia("(max-width: 47.99rem)").matches;
     }
     renderRevisionTopics();
     showStatus(revisionUi["revision-status"], "");
@@ -187,7 +205,6 @@ async function openRevisionWorkspace() {
 }
 
 async function searchRevisionPassages() {
-  if (!currentRevisionTopic) return;
   const input = revisionUi["revision-query"];
   const query = input.value.trim();
   if (!query) {
@@ -199,7 +216,7 @@ async function searchRevisionPassages() {
   const controller = new AbortController();
   revisionSearchController = controller;
   const mode = revisionUi["revision-mode"].value;
-  const params = new URLSearchParams({ q: query, subject: currentRevisionTopic.subject, mode });
+  const params = new URLSearchParams({ q: query, subject: currentRevisionTopic?.subject ?? "", mode });
   revisionMatches = [];
   revisionUi["revision-results"].replaceChildren();
   showStatus(revisionUi["revision-search-status"], "Looking through your scans…");
@@ -219,16 +236,18 @@ async function searchRevisionPassages() {
 }
 
 async function changeSavedPassage(item, remove, button) {
-  if (!currentRevisionTopic || button.disabled) return;
+  if (button.disabled) return;
+  if (!currentRevisionTopic) {
+    openRevisionCollector(item);
+    return;
+  }
   const topicId = currentRevisionTopic.id;
   button.disabled = true;
   try {
     if (remove) {
       await revisionRequest(`/topics/${topicId}/passages/${item.id}`, { method: "DELETE" });
     } else {
-      await revisionRequest(`/topics/${topicId}/passages`, {
-        method: "POST", body: { page_id: item.page_id, excerpt: item.excerpt },
-      });
+      await saveToRevisionTopic(topicId, item);
     }
     if (currentRevisionTopic?.id !== topicId) return;
     const refresh = ++revisionRefresh;
@@ -246,12 +265,32 @@ async function changeSavedPassage(item, remove, button) {
   }
 }
 
-function showTopicEditor(topic) {
+function saveToRevisionTopic(topicId, item) {
+  return revisionRequest(`/topics/${topicId}/passages`, {
+    method: "POST", body: { page_id: item.page_id, excerpt: item.excerpt },
+  });
+}
+
+function openRevisionCollector(item) {
+  if (!availableRevisionTopics.length) {
+    showTopicEditor(null, item);
+    return;
+  }
+  passageToCollect = item;
+  revisionUi["revision-target-topic"].replaceChildren(...availableRevisionTopics.map((topic) =>
+    new Option(topic.subject ? `${topic.name} · ${topic.subject}` : topic.name, topic.id)));
+  revisionUi["save-revision-collect"].textContent = item.excerpt ? "Save passage" : "Save scan";
+  showStatus(revisionUi["revision-collect-status"], "");
+  revisionUi["revision-collect-dialog"].showModal();
+}
+
+function showTopicEditor(topic, item = null) {
   editingRevisionTopic = topic?.id ?? null;
+  passageForNewTopic = item;
   revisionUi["topic-dialog-title"].textContent = topic ? "Edit topic" : "New topic";
   revisionUi["topic-name"].value = topic?.name ?? "";
-  revisionUi["topic-subject"].value = topic?.subject ?? revisionUi["revision-subject"].value;
-  revisionUi["save-topic"].textContent = topic ? "Save changes" : "Create topic";
+  revisionUi["topic-subject"].value = topic?.subject ?? item?.subject ?? revisionUi["revision-subject"].value;
+  revisionUi["save-topic"].textContent = topic ? "Save changes" : item ? "Create and save" : "Create topic";
   revisionUi["remove-topic"].hidden = !topic;
   showStatus(revisionUi["topic-dialog-status"], "");
   revisionUi["topic-dialog"].showModal();
@@ -259,6 +298,90 @@ function showTopicEditor(topic) {
 
 function setTopicEditorBusy(busy) {
   for (const key of ["save-topic", "close-topic", "remove-topic"]) revisionUi[key].disabled = busy;
+}
+
+function startRevisionStudy(cards) {
+  if (!cards.length || !currentRevisionTopic) return;
+  revisionStudy = { cards, index: 0, missed: [], busy: false, topicId: currentRevisionTopic.id, topicName: currentRevisionTopic.name };
+  if (!revisionUi["revision-study"].open) revisionUi["revision-study"].showModal();
+  showRevisionStudyCard();
+}
+
+function showRevisionStudyCard() {
+  const { cards, index, missed, topicName } = revisionStudy;
+  const card = cards[index];
+  revisionUi["revision-study-meter"].max = cards.length;
+  revisionUi["revision-study-meter"].value = index;
+  revisionUi["revision-study-card"].hidden = !card;
+  revisionUi["retry-revision-study"].hidden = !!card || !missed.length;
+  showStatus(revisionUi["revision-study-status"], "");
+  if (!card) {
+    showStatus(revisionUi["revision-study-progress"], `Review complete. ${cards.length - missed.length} recalled, ${missed.length} to practice.`);
+    revisionUi[missed.length ? "retry-revision-study" : "close-revision-study"].focus();
+    return;
+  }
+
+  const terms = new Set(topicName.toLowerCase().match(/\p{L}{4,}/gu) ?? []);
+  const findTerm = /[\p{L}\p{N}]+/gu;
+  const matches = [...card.excerpt.matchAll(findTerm)];
+  const term = matches.length >= 6 && matches.find(([word]) => terms.has(word.toLowerCase()))?.[0].toLowerCase();
+  const clue = revisionUi["revision-study-clue"];
+  clue.hidden = !term;
+  clue.textContent = term ? card.excerpt.replace(findTerm, (word) => word.toLowerCase() === term ? "______" : word) : "";
+  revisionUi["revision-study-source"].textContent = `${card.title}${card.excerpt_changed ? " · Earlier transcript" : ""}`;
+  revisionUi["revision-study-prompt"].textContent = term ? "Fill in the missing term" : `Recall the passage about ${topicName}`;
+  revisionUi["revision-study-excerpt"].replaceChildren();
+  fillExcerpt(revisionUi["revision-study-excerpt"], card.excerpt, term ? [term] : []);
+  revisionUi["revision-study-answer"].hidden = true;
+  revisionUi["show-revision-answer"].hidden = false;
+  showStatus(revisionUi["revision-study-progress"], `Passage ${index + 1} of ${cards.length}`);
+  revisionUi["revision-study-prompt"].focus();
+}
+
+async function rateRevisionStudy(rating) {
+  const session = revisionStudy;
+  if (!session || session.busy || revisionUi["revision-study-answer"].hidden) return;
+  const card = session.cards[session.index];
+  const buttons = ["revision-study-again", "revision-study-got-it", "close-revision-study", "study-view-source"];
+  session.busy = true;
+  for (const key of buttons) revisionUi[key].disabled = true;
+  try {
+    await revisionRequest(`/topics/${session.topicId}/passages/${card.id}/review`, { method: "PUT", body: { rating } });
+    card.review_state = rating;
+    if (rating === "again") session.missed.push(card);
+    const active = currentRevisionTopic;
+    if (active?.id === session.topicId) {
+      const item = active.passages.find((item) => item.id === card.id);
+      if (item) item.review_state = rating;
+      const summary = availableRevisionTopics.find((topic) => topic.id === active.id);
+      if (summary) summary.missed_count = active.passages.filter((item) => item.review_state === "again").length;
+      renderRevisionPassages();
+      renderRevisionTopics();
+    }
+    session.index++;
+    showRevisionStudyCard();
+  } catch (error) {
+    showStatus(revisionUi["revision-study-status"], error.message, true);
+  } finally {
+    session.busy = false;
+    for (const key of buttons) revisionUi[key].disabled = false;
+    if (session.index === session.cards.length && !session.missed.length) revisionUi["close-revision-study"].focus();
+  }
+}
+
+function zoomRevisionSource(zoom) {
+  const figure = revisionUi["revision-source-figure"];
+  const viewport = revisionUi["revision-source-viewport"];
+  const bounds = revisionSource?.bounds;
+  if (!bounds) return;
+  const scale = zoom ? Math.max(1, Math.min(3, 0.95 / (bounds.right - bounds.left))) : 1;
+  figure.style.width = `${100 * scale}%`;
+  const focusHeight = Math.max(180, (bounds.bottom - bounds.top) * figure.clientHeight + 60);
+  viewport.style.setProperty("--revision-focus-height", zoom ? `${focusHeight}px` : "62vh");
+  viewport.scrollLeft = zoom ? ((bounds.left + bounds.right) / 2) * figure.clientWidth - viewport.clientWidth / 2 : 0;
+  viewport.scrollTop = zoom ? ((bounds.top + bounds.bottom) / 2) * figure.clientHeight - viewport.clientHeight / 2 : 0;
+  revisionSource.zoomed = zoom;
+  revisionUi["revision-source-zoom"].textContent = zoom ? "Fit page" : "Zoom to passage";
 }
 
 async function openRevisionSource(item) {
@@ -273,7 +396,10 @@ async function openRevisionSource(item) {
   revisionUi["revision-original"].href = `/pages/${item.page_id}/original`;
   revisionUi["locate-revision-source"].hidden = !item.excerpt;
   revisionUi["locate-revision-source"].disabled = true;
-  revisionUi["revision-source-figure"].hidden = true;
+  revisionUi["revision-source-viewport"].hidden = true;
+  revisionUi["revision-source-viewport"].style.removeProperty("--revision-focus-height");
+  revisionUi["revision-source-figure"].style.removeProperty("width");
+  revisionUi["revision-source-zoom"].hidden = true;
   revisionUi["revision-source-marks"].replaceChildren();
   showStatus(revisionUi["revision-source-status"], "Opening scan…");
   revisionUi["revision-source"].showModal();
@@ -286,7 +412,7 @@ async function openRevisionSource(item) {
     revisionSource.revision = response.headers.get("X-Page-Revision");
     revisionSourceUrl = URL.createObjectURL(image);
     revisionUi["revision-source-image"].src = revisionSourceUrl;
-    revisionUi["revision-source-figure"].hidden = false;
+    revisionUi["revision-source-viewport"].hidden = false;
     revisionUi["locate-revision-source"].disabled = !revisionSource.revision;
     showStatus(revisionUi["revision-source-status"], "");
   } catch (error) {
@@ -326,13 +452,43 @@ revisionUi["locate-revision-source"].addEventListener("click", async () => {
     showStatus(revisionUi["revision-source-status"], boxes.length
       ? `${boxes.length} matching ${boxes.length === 1 ? "line" : "lines"} highlighted.`
       : "The passage could not be located on the image. You can compare it with the full scan.");
-    revisionUi["revision-source-marks"].firstElementChild?.scrollIntoView({ block: "center" });
+    if (boxes.length) {
+      revisionSource.bounds = {
+        left: Math.min(...boxes.map((box) => box.x)),
+        right: Math.max(...boxes.map((box) => box.x + box.width)),
+        top: boxes[0].y,
+        bottom: Math.max(...boxes.map((box) => box.y + box.height)),
+      };
+      revisionUi["revision-source-zoom"].hidden = false;
+      zoomRevisionSource(true);
+      revisionUi["revision-source-viewport"].scrollIntoView({ block: "nearest" });
+    }
   } catch (error) {
     if (!signal.aborted) showStatus(revisionUi["revision-source-status"], error.message, true);
   } finally {
     if (!signal.aborted) button.disabled = false;
   }
 });
+
+revisionUi["revision-source-zoom"].addEventListener("click", () => zoomRevisionSource(!revisionSource?.zoomed));
+revisionUi["start-revision-study"].addEventListener("click", () => startRevisionStudy(currentRevisionTopic.passages.filter((item) => item.excerpt)));
+revisionUi["study-missed-passages"].addEventListener("click", () => startRevisionStudy(currentRevisionTopic.passages.filter((item) => item.review_state === "again")));
+revisionUi["retry-revision-study"].addEventListener("click", () => startRevisionStudy(revisionStudy.missed));
+revisionUi["close-revision-study"].addEventListener("click", () => revisionUi["revision-study"].close());
+revisionUi["revision-study"].addEventListener("cancel", (event) => { if (revisionStudy?.busy) event.preventDefault(); });
+revisionUi["revision-study"].addEventListener("close", () => {
+  revisionStudy = null;
+  revisionUi["start-revision-study"].focus();
+});
+revisionUi["show-revision-answer"].addEventListener("click", () => {
+  revisionUi["revision-study-clue"].hidden = true;
+  revisionUi["show-revision-answer"].hidden = true;
+  revisionUi["revision-study-answer"].hidden = false;
+  revisionUi["revision-study-excerpt"].focus();
+});
+revisionUi["study-view-source"].addEventListener("click", () => openRevisionSource(revisionStudy.cards[revisionStudy.index]));
+revisionUi["revision-study-again"].addEventListener("click", () => rateRevisionStudy("again"));
+revisionUi["revision-study-got-it"].addEventListener("click", () => rateRevisionStudy("got_it"));
 
 revisionUi["revision-subject"].addEventListener("change", renderRevisionTopics);
 revisionUi["read-revision-scans"].addEventListener("click", async () => {
@@ -364,7 +520,9 @@ revisionUi["read-revision-scans"].addEventListener("click", async () => {
       revisionRequest("/topics"), revisionRequest("/unread"),
     ]);
     renderRevisionTopics();
-    if (added && !revisionUi.revise.hidden && !revisionUi["revision-find"].hidden) searchRevisionPassages();
+    if (added && !revisionUi.revise.hidden && !revisionUi["revision-find"].hidden && revisionUi["revision-query"].value.trim()) {
+      searchRevisionPassages();
+    }
   } catch {
     summary.push("could not refresh the topic list");
   }
@@ -377,6 +535,29 @@ revisionUi["stop-reading-scans"].addEventListener("click", () => {
 revisionUi["new-topic"].addEventListener("click", () => showTopicEditor());
 revisionUi["edit-topic"].addEventListener("click", () => showTopicEditor(currentRevisionTopic));
 revisionUi["close-topic"].addEventListener("click", () => revisionUi["topic-dialog"].close());
+revisionUi["close-revision-collect"].addEventListener("click", () => revisionUi["revision-collect-dialog"].close());
+revisionUi["revision-collect-new"].addEventListener("click", () => {
+  revisionUi["revision-collect-dialog"].close();
+  showTopicEditor(null, passageToCollect);
+});
+revisionUi["revision-collect-dialog"].addEventListener("cancel", (event) => {
+  if (revisionUi["save-revision-collect"].disabled) event.preventDefault();
+});
+revisionUi["revision-collect-form"].addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const topicId = revisionUi["revision-target-topic"].value;
+  const buttons = ["save-revision-collect", "close-revision-collect", "revision-collect-new"];
+  for (const key of buttons) revisionUi[key].disabled = true;
+  try {
+    await saveToRevisionTopic(topicId, passageToCollect);
+    revisionUi["revision-collect-dialog"].close();
+    window.location.hash = `#revise/${topicId}`;
+  } catch (error) {
+    showStatus(revisionUi["revision-collect-status"], error.message, true);
+  } finally {
+    for (const key of buttons) revisionUi[key].disabled = false;
+  }
+});
 revisionUi["close-revision-source"].addEventListener("click", () => revisionUi["revision-source"].close());
 revisionUi["show-find-passages"].addEventListener("click", () => {
   showRevisionPanel(false);
@@ -398,6 +579,7 @@ revisionUi["topic-form"].addEventListener("submit", async (event) => {
   setTopicEditorBusy(true);
   try {
     const topic = await revisionRequest(id ? `/topics/${id}` : "/topics", { method: id ? "PATCH" : "POST", body });
+    if (passageForNewTopic) await saveToRevisionTopic(topic.id, passageForNewTopic);
     revisionUi["topic-dialog"].close();
     const hash = `#revise/${id || topic.id}`;
     if (window.location.hash === hash) openRevisionWorkspace();

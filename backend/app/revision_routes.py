@@ -35,6 +35,10 @@ class SavePassage(BaseModel):
     excerpt: str = Field(default="", max_length=600)
 
 
+class ReviewPassage(BaseModel):
+    rating: Literal["again", "got_it"]
+
+
 class FindOnScan(BaseModel):
     excerpt: str = Field(min_length=1, max_length=600)
     revision: str = Field(min_length=1, max_length=40)
@@ -107,6 +111,13 @@ def save_passage(request: Request, topic_id: UUID, passage: SavePassage) -> dict
 def remove_passage(request: Request, topic_id: UUID, passage_id: UUID) -> Response:
     if not request.app.state.revision.remove_passage(topic_id, passage_id):
         raise HTTPException(404, "Saved passage not found.")
+    return Response(status_code=204)
+
+
+@router.put("/topics/{topic_id}/passages/{passage_id}/review", status_code=204)
+def review_passage(request: Request, topic_id: UUID, passage_id: UUID, review: ReviewPassage) -> Response:
+    if not request.app.state.revision.review(topic_id, passage_id, review.rating):
+        raise HTTPException(404, "This passage is unavailable for review.")
     return Response(status_code=204)
 
 

@@ -68,6 +68,22 @@ def keyword_match(query: set[str], text: str) -> tuple[float, list[str]]:
     return len(matches) / len(query), matches
 
 
+def passage_match(query: set[str], text: str) -> tuple[float, list[str]]:
+    tokens = list(WORDS.finditer(text.casefold()))
+    hits = [token for token in tokens if token.group() in query]
+    matches = sorted({token.group() for token in hits})
+    if not matches:
+        return 0.0, []
+    # Prefer windows with surrounding context when the same words occur in
+    # several excerpts. A short line should not win just because it is centered.
+    center = len(text) / 2
+    nearest = min(abs((token.start() + token.end()) / 2 - center) for token in hits)
+    context = min(len(tokens) - len(hits), 24) / 24
+    balance = max(0, 1 - nearest / center)
+    score = len(matches) / len(query)
+    return score * (1 + context * (0.08 + 0.06 * balance)), matches
+
+
 def locate_passage(excerpt: str, fragments: list[dict]) -> list[dict[str, float]]:
     quote_words = words(excerpt)
     quote = " " + " ".join(quote_words) + " "
@@ -114,7 +130,7 @@ def find_passages(
         heading = f"{page['title']} {page['tags']}"
         heading_score, heading_matches = keyword_match(query_tokens, heading)
         candidates = [
-            (start, end, text, *keyword_match(query_tokens, text))
+            (start, end, text, *passage_match(query_tokens, text))
             for start, end, text in excerpts(page["transcript"])
         ]
         page_results = []

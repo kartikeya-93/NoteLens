@@ -26,6 +26,12 @@ def initialize_topics(connection: sqlite3.Connection) -> None:
             UNIQUE (topic_id, page_id, excerpt)
         )
     """)
+    columns = {row[1] for row in connection.execute("PRAGMA table_info(revision_passages)")}
+    if "review_state" not in columns:
+        connection.execute("""
+            ALTER TABLE revision_passages ADD COLUMN review_state TEXT NOT NULL DEFAULT ''
+                CHECK (review_state IN ('', 'again', 'got_it'))
+        """)
     connection.execute("CREATE INDEX IF NOT EXISTS revision_passages_page ON revision_passages(page_id)")
 
 
@@ -46,7 +52,8 @@ class RevisionTopics:
     def list(self) -> list[dict]:
         with closing(self.connect()) as connection:
             return [dict(row) for row in connection.execute("""
-                SELECT t.id, t.name, t.subject, count(p.id) AS saved_count
+                SELECT t.id, t.name, t.subject, count(p.id) AS saved_count,
+                    count(CASE WHEN p.review_state='again' THEN 1 END) AS missed_count
                 FROM revision_topics t LEFT JOIN revision_passages p ON t.id = p.topic_id
                 GROUP BY t.id ORDER BY t.subject_key, t.name_key
             """)]
@@ -81,7 +88,7 @@ class RevisionTopics:
             if topic is None:
                 return None
             items = connection.execute("""
-                SELECT r.id, r.page_id, r.excerpt, p.title, p.subject, p.original_format,
+                SELECT r.id, r.page_id, r.excerpt, r.review_state, p.title, p.subject, p.original_format,
                     (r.excerpt <> '' AND instr(p.transcript, r.excerpt) = 0) AS excerpt_changed
                 FROM revision_passages r JOIN pages p ON p.id = r.page_id
                 WHERE r.topic_id=? ORDER BY r.rowid DESC
@@ -120,6 +127,12 @@ class RevisionTopics:
                 "DELETE FROM revision_passages WHERE topic_id=? AND id=?", (str(topic_id), str(passage_id)),
             ).rowcount == 1
 
+    def review(self, topic_id: UUID, passage_id: UUID, rating: str) -> bool:
+        with closing(self.connect()) as connection, connection:
+            return connection.execute("""
+                UPDATE revision_passages SET review_state=? WHERE topic_id=? AND id=? AND excerpt<>''
+            """, (rating, str(topic_id), str(passage_id))).rowcount == 1
+
 
 def read_topic_backup(source: sqlite3.Connection) -> tuple[list[sqlite3.Row], list[sqlite3.Row]]:
     topics = source.execute("PRAGMA main.table_list('revision_topics')").fetchone()
@@ -139,13 +152,17 @@ def read_topic_backup(source: sqlite3.Connection) -> tuple[list[sqlite3.Row], li
             raise ValueError("Invalid topic name or subject")
         names.add(row["id"])
 
-    passage_rows = list(source.execute("""
-        SELECT r.id, r.topic_id, r.page_id, r.excerpt, p.id AS source_page
+    columns = {row["name"] for row in source.execute("PRAGMA main.table_info(revision_passages)")}
+    review = "r.review_state" if "review_state" in columns else "''"
+    passage_rows = list(source.execute(f"""
+        SELECT r.id, r.topic_id, r.page_id, r.excerpt, p.id AS source_page, {review} AS review_state
         FROM revision_passages r LEFT JOIN pages p ON r.page_id=p.id ORDER BY r.rowid
     """))
     for row in passage_rows:
         if (str(UUID(row["id"])) != row["id"] or row["topic_id"] not in names or not row["source_page"]
-                or not isinstance(row["excerpt"], str) or len(row["excerpt"]) > 600):
+                or not isinstance(row["excerpt"], str) or len(row["excerpt"]) > 600
+                or row["review_state"] not in ("", "again", "got_it")
+                or (row["review_state"] and not row["excerpt"])):
             raise ValueError("Invalid topic passage")
     return topic_rows, passage_rows
 
@@ -166,6 +183,6 @@ def restore_topic_backup(
         """, (topic_id, name.casefold(), subject.casefold(), topic_id)).fetchone()
         topic_ids[topic_id] = mapped
     destination.executemany("""
-        INSERT INTO revision_passages (id, topic_id, page_id, excerpt) VALUES (?, ?, ?, ?)
+        INSERT INTO revision_passages (id, topic_id, page_id, excerpt, review_state) VALUES (?, ?, ?, ?, ?)
         ON CONFLICT DO NOTHING
-    """, ((row["id"], topic_ids[row["topic_id"]], row["page_id"], row["excerpt"]) for row in passages))
+    """, ((row["id"], topic_ids[row["topic_id"]], row["page_id"], row["excerpt"], row["review_state"]) for row in passages))
