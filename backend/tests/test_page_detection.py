@@ -69,6 +69,27 @@ def shadowed_page_photo(corners: np.ndarray, *, printed_border: bool = False) ->
     return cv2.cvtColor(gray, cv2.COLOR_GRAY2BGR)
 
 
+def faint_margin_photo() -> tuple[np.ndarray, np.ndarray]:
+    width, height = 800, 1040
+    y, x = np.ogrid[:height, :width]
+    surface = 170 + 4 * np.sin(x / 32 + y / 160) + 5 * np.sin(y / 300)
+    photo = (surface[:, :, None] + [0, -2, 6]).astype(np.uint8)
+    page = np.full((640, 480), 223, dtype=np.uint8)
+    cv2.rectangle(page, (30, 28), (454, 616), 162, 2)
+    for row in range(70, 590, 36):
+        cv2.putText(page, "Chapter notes and examples", (40, row),
+                    cv2.FONT_HERSHEY_SIMPLEX, 0.69, 60, 2)
+    row, column = np.ogrid[:640, :480]
+    page = np.clip(page.astype(np.int16) - 49 * (column + 0.14 * row > 258), 0, 255).astype(np.uint8)
+    corners = np.float32([[119, 222], [715, 200], [664, 820], [132, 947]])
+    transform = cv2.getPerspectiveTransform(np.float32([[0, 0], [479, 0], [479, 639], [0, 639]]), corners)
+    size = (width, height)
+    paper = cv2.warpPerspective(np.ones_like(page), transform, size, flags=cv2.INTER_NEAREST) != 0
+    projected = cv2.warpPerspective(page, transform, size)
+    photo[paper] = projected[paper, None]
+    return photo, corners
+
+
 class PageDetectionTests(unittest.TestCase):
     def test_estimated_page_needs_agreement_for_automatic_cropping(self):
         preview = np.full((480, 600), 60, dtype=np.uint8)
@@ -129,6 +150,18 @@ class PageDetectionTests(unittest.TestCase):
         intersection, _ = cv2.intersectConvexConvex(corners, result.corners)
         union = cv2.contourArea(corners) + cv2.contourArea(result.corners) - intersection
         self.assertGreater(intersection / union, 0.92)
+
+    def test_automatically_crops_a_page_whose_shadow_blends_into_the_background(self):
+        photo, corners = faint_margin_photo()
+
+        result = scan_page(photo)
+
+        self.assertIsNotNone(result.corners)
+        self.assertIsNone(result.suggested_corners)
+        intersection, _ = cv2.intersectConvexConvex(corners, result.corners)
+        union = cv2.contourArea(corners) + cv2.contourArea(result.corners) - intersection
+        self.assertGreater(intersection / union, 0.89)
+        self.assertGreater(intersection / cv2.contourArea(corners), 0.97)
 
     def test_keeps_both_halves_when_rotated_views_disagree_on_a_shadow(self):
         corners = np.float32([[212, 218], [680, 78], [752, 830], [266, 945]])

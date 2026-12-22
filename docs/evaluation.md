@@ -177,6 +177,23 @@ These phone photos had no manual corner labels. A password-protected
 Android Chrome emulation tested two pages end to end with Tesseract, including
 automatic crop, manual confirmation, saving, and reopening the library.
 
+### Recovering more automatic crops
+
+The scanner can apply a crop with a wider margin when all four edges show
+a clear transition, or when all four model views agree on a page with a
+faint side and enough space around it. The wider margin is checked for
+writing outside the crop before use.
+
+On the same 80 controlled full-page photos, passing automatic crops rose
+from 43 to 60. The remaining 20 photos had 19 review suggestions and one
+crop that omitted more than 10% of the page. All 16 clipped photos and all
+90 labeled full-frame handwriting photos still kept the full image. The
+SmartDoc result stayed at 554 of 588, and the 224 additional handwriting
+photos still had no annotation lose more than half its area.
+
+One of 14 saved phone photos changed from a review suggestion to an
+automatic crop. The page was on a laptop with another sheet beside it.
+
 ## Meaning search
 
 Sixteen synthetic study notes across four subjects were tested with 16 natural-language questions and four exact-phrase controls. Meaning search ranked the expected page first for 17 of 20 queries and within the first three for all 20. The exact-substring search returned the target first for four queries. The benchmark used one labeled target per query and clean reference text.

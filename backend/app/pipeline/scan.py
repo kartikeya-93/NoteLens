@@ -201,9 +201,44 @@ def refine_automatic_crop(
         and min(strengths) >= 4 and not crop_excludes_ink(reduced, padded)
     ):
         return padded / from_preview, None
+    if (crop is None or expands) and supports_roomier_crop(reduced, candidate, strengths, matches, edge_margin):
+        # Weak sides can leave the detected outline a little inside the paper.
+        roomy_crop = np.clip(center + 1.062 * (candidate - center), 0, np.float32(shape) - 1)
+        if not crop_excludes_ink(reduced, roomy_crop):
+            return roomy_crop / from_preview, None
     if expands or (crop is None and suggestion is None and (matches >= 3 or supported >= 2)):
         return None, padded / from_preview
     return crop, suggestion
+
+
+def supports_roomier_crop(
+    preview: NDArray[np.uint8], points: NDArray[np.float32], strengths: list[float],
+    matches: int, edge_margin: float,
+) -> bool:
+    """Accept a complete page with strong borders or unanimous corners and a faint edge."""
+    short_edge = min(preview.shape)
+    sides = np.linalg.norm(np.roll(points, -1, axis=0) - points, axis=1)
+    spans = (sides[:2] + sides[2:]) / 2
+    if edge_margin < 0.04 * short_edge or spans.min() < 0.48 * spans.max():
+        # A skinny rectangle or a corner near the frame can be just part of the page.
+        return False
+    near = paper_edge_contrasts(preview, points, max(3, round(0.008 * short_edge)))
+    far = paper_edge_contrasts(preview, points, max(6, round(0.020 * short_edge)))
+    if len(near) != 4 or len(far) != 4:
+        return False
+    transitions = [min(a, b) for a, b in zip(near, far, strict=True)]
+    if min(transitions) >= 12 and min(strengths) >= 14:
+        # All four sides have a sustained light-to-dark step into the background.
+        return True
+    page_fraction = cv2.contourArea(points) / preview.size
+    reliable_sides = sum(
+        strength >= 12 and transition >= 10
+        for strength, transition in zip(strengths, transitions, strict=True)
+    )
+    return (
+        matches == 4 and edge_margin >= 0.065 * short_edge and 0.23 <= page_fraction <= 0.80
+        and reliable_sides >= 2
+    )
 
 
 def choose_estimated_page(
