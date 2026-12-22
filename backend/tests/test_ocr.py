@@ -1,6 +1,6 @@
 import unittest
 
-from backend.app.services.ocr import layout_reading_order, orient_text_fragments, prefer_reading, reading_order
+from backend.app.services.ocr import layout_reading_order, orient_text_fragments, prefer_reading, reading_order, tesseract_fragments
 
 
 class ReadingOrientationTests(unittest.TestCase):
@@ -71,3 +71,19 @@ class ReadingComparisonTests(unittest.TestCase):
         self.assertIs(prefer_reading(cleaned, original, cropped=True), original)
         self.assertIs(prefer_reading(cleaned, original, cropped=False), cleaned)
         self.assertIs(prefer_reading(cleaned, [], cropped=True), cleaned)
+
+
+class TesseractLineTests(unittest.TestCase):
+    def test_groups_words_and_maps_pixel_boxes_to_the_scan(self):
+        tsv = "\n".join([
+            "level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext",
+            "4\t1\t1\t1\t1\t0\t10\t20\t100\t20\t-1\t",
+            '5\t1\t1\t1\t1\t1\t10\t20\t40\t20\t80\t"Cut',
+            "5\t1\t1\t1\t1\t2\t55\t22\t55\t17\t90\tvertices",
+            "5\t1\t1\t1\t2\t1\t10\t60\t50\t20\t95\tExample",
+        ])
+        first, second = tesseract_fragments(tsv, (200, 100))
+        self.assertEqual(first, {
+            "text": '"Cut vertices', "confidence": 0.85, "x": 0.05, "y": 0.7, "width": 0.5, "height": 0.2,
+        })
+        self.assertEqual(second["text"], "Example")

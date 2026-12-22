@@ -220,6 +220,22 @@ Choose **Meaning** in the library search. It ranks up to 20 related pages in
 the selected subject using their titles and transcripts. Model setup downloads
 weights only. Queries and note text are processed on your machine.
 
+### Revise by Topic
+
+Open **Revise** and create a topic from your syllabus, with an optional subject.
+The topic list shows which topics have keyword matches in your notes and how
+many passages you have saved. **Read saved scans** makes older pages without
+a transcript searchable. **Find passages** starts with the topic name.
+Search a related question to see excerpts from the saved transcripts alongside
+their scans. Meaning search uses the local MiniLM model when available and
+falls back to keywords otherwise.
+
+Save a passage or an entire matching scan to the topic, then reopen it under
+**Saved passages**. **View source** opens the scan alongside the excerpt.
+**Locate passage on scan** highlights matching lines when the local OCR
+engine can find them in the image. Topic collections are included in library
+backups.
+
 The workspace uses `POST /scan`, available in the [API reference](http://127.0.0.1:8000/docs).
 The endpoint returns a PNG. `X-Page-Detected` reports whether an automatic crop
 was applied. `X-Page-Corners` gives the corners of an applied crop, including a

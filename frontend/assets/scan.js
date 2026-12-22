@@ -1,5 +1,6 @@
 const scanWorkspace = document.querySelector("#scan-workspace");
 const libraryWorkspace = document.querySelector("#library");
+const revisionWorkspace = document.querySelector("#revise");
 const workspaceLinks = [...document.querySelectorAll(".site-nav a")];
 const scanMode = document.querySelector("#scan-mode");
 const multipleMode = document.querySelector("#mode-multiple");
@@ -97,16 +98,18 @@ let manualCorners = null;
 let rotation = 0;
 
 function showWorkspace(event) {
-  const libraryOpen = window.location.hash === "#library";
-  const changed = scanWorkspace.hidden !== libraryOpen;
-  scanWorkspace.hidden = libraryOpen;
-  libraryWorkspace.hidden = !libraryOpen;
+  const hash = window.location.hash.split("/")[0];
+  const anchor = hash === "#library" || hash === "#revise" ? hash : "#scan";
+  const workspace = { "#scan": scanWorkspace, "#library": libraryWorkspace, "#revise": revisionWorkspace }[anchor];
+  const changed = workspace.hidden;
+  for (const panel of [scanWorkspace, libraryWorkspace, revisionWorkspace]) {
+    panel.hidden = panel !== workspace;
+  }
   for (const link of workspaceLinks) {
-    if (link.hash === (libraryOpen ? "#library" : "#scan")) link.setAttribute("aria-current", "page");
+    if (link.hash === anchor) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
   }
   if (event && changed) {
-    const workspace = libraryOpen ? libraryWorkspace : scanWorkspace;
     if (window.location.hash === "#save-page" && !savePage.hidden) {
       savePage.focus();
       savePage.scrollIntoView({ block: "start" });

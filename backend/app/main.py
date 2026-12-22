@@ -29,9 +29,11 @@ from backend.app.pipeline.images import (
     MAX_IMAGE_PIXELS, MAX_UPLOAD_BYTES, PHOTO_FORMATS, load_photo, rotate_clockwise, validate_image,
 )
 from backend.app.pipeline.scan import clean_page, scan_page, straighten, validate_corners
+from backend.app.revision_routes import router as revision_router
 from backend.app.services.library import InvalidBackup, Library
 from backend.app.services.ocr import VisionOCR, create_ocr
 from backend.app.services.pdf import export_scans
+from backend.app.services.revision_topics import RevisionTopics
 from backend.app.services.semantic import search_model
 
 
@@ -56,6 +58,7 @@ async def lifespan(app: FastAPI):
     if app.state.access_password is not None and (not app.state.access_password or not app.state.access_password.isascii()):
         raise RuntimeError("Use a nonempty ASCII password for NOTELENS_ACCESS_PASSWORD or omit it for local use.")
     app.state.library = Library(Path(os.environ.get("NOTELENS_LIBRARY_PATH", ROOT / "results/library.sqlite3")))
+    app.state.revision = RevisionTopics(app.state.library.path)
     with TemporaryDirectory(prefix="notelens-vision-") as directory:
         default_engine = "vision" if sys.platform == "darwin" else "tesseract"
         app.state.ocr_engine = os.environ.get("NOTELENS_OCR_ENGINE", default_engine)
@@ -65,6 +68,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="NoteLens", lifespan=lifespan)
 app.mount("/assets", StaticFiles(directory=FRONTEND / "assets"), name="assets")
+app.include_router(revision_router)
 
 
 @app.middleware("http")

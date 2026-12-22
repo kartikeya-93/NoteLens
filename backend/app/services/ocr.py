@@ -1,6 +1,8 @@
 """Run local OCR engines for the app and evaluator."""
 
 from collections import Counter
+import csv
+from io import StringIO
 import json
 import os
 from pathlib import Path
@@ -236,18 +238,44 @@ class TesseractOCR:
         text, = self.recognize(cleaned)
         return text
 
-    def recognize(self, *images: Path) -> list[str]:
+    def _read(self, image: Path, *options: str) -> tuple[str, tuple[int, int]]:
         binary = os.environ.get("NOTELENS_TESSERACT_CMD", "tesseract")
-        output = []
         with TemporaryDirectory(prefix="notelens-tesseract-") as directory:
             oriented = Path(directory) / "page.png"
-            for image in images:
-                load_photo(image).save(oriented)
-                result = subprocess.run([
-                    binary, oriented, "stdout", "-l", "eng", "--psm", "3",
-                ], capture_output=True, text=True, check=True, timeout=60)
-                output.append(result.stdout.strip())
-        return output
+            photo = load_photo(image)
+            photo.save(oriented)
+            result = subprocess.run([
+                binary, oriented, "stdout", "-l", "eng", "--psm", "3", *options,
+            ], capture_output=True, text=True, check=True, timeout=60)
+        return result.stdout.strip(), photo.size
+
+    def recognize(self, *images: Path) -> list[str]:
+        return [self._read(image)[0] for image in images]
+
+    def recognize_fragments(self, *images: Path) -> list[list[dict]]:
+        return [tesseract_fragments(*self._read(image, "tsv")) for image in images]
+
+
+def tesseract_fragments(tsv: str, size: tuple[int, int]) -> list[dict]:
+    width, height = size
+    lines: dict[tuple[str, str, str], list[dict]] = {}
+    for row in csv.DictReader(StringIO(tsv), delimiter="\t", quoting=csv.QUOTE_NONE):
+        if row["level"] == "5" and (row["text"] or "").strip() and float(row["conf"]) >= 0:
+            lines.setdefault((row["block_num"], row["par_num"], row["line_num"]), []).append(row)
+
+    fragments = []
+    for line in lines.values():
+        left = min(int(word["left"]) for word in line)
+        right = max(int(word["left"]) + int(word["width"]) for word in line)
+        top = min(int(word["top"]) for word in line)
+        bottom = max(int(word["top"]) + int(word["height"]) for word in line)
+        fragments.append({
+            "text": " ".join(word["text"] for word in line),
+            "confidence": sum(float(word["conf"]) for word in line) / (100 * len(line)),
+            "x": left / width, "y": 1 - (top + bottom) / (2 * height),
+            "width": (right - left) / width, "height": (bottom - top) / height,
+        })
+    return fragments
 
 
 def create_ocr(name: str, work: Path) -> VisionOCR | TesseractOCR:

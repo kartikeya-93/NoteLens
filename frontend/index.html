@@ -8,10 +8,12 @@
     <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
     <link rel="icon" type="image/png" sizes="192x192" href="/assets/icon-192.png">
     <link rel="apple-touch-icon" href="/assets/icon-192.png">
-    <link rel="stylesheet" href="/assets/scan.css?v=23">
+    <link rel="stylesheet" href="/assets/scan.css?v=24">
+    <link rel="stylesheet" href="/assets/revision.css">
     <script src="/assets/pdf-selection.js" defer></script>
     <script src="/assets/scan-recovery.js" defer></script>
-    <script src="/assets/scan.js?v=23" defer></script>
+    <script src="/assets/scan.js?v=24" defer></script>
+    <script src="/assets/revision.js" defer></script>
     <script src="/assets/document-draft.js?v=22" defer></script>
     <script src="/assets/restore-library.js" defer></script>
     <script src="/assets/batch-import.js" defer></script>
@@ -28,6 +30,7 @@
         <nav class="site-nav" aria-label="Workspace">
           <a href="#scan" aria-current="page"><span class="nav-icon nav-scan" aria-hidden="true"></span>Scan</a>
           <a href="#library"><span class="nav-icon nav-library" aria-hidden="true"></span>Library</a>
+          <a href="#revise"><span class="nav-icon nav-revise" aria-hidden="true"></span>Revise</a>
         </nav>
         <button class="button button-secondary" id="install-notelens" type="button" aria-label="Install NoteLens" hidden>Install</button>
       </div>
@@ -220,8 +223,121 @@
           <ul id="library-pages"></ul>
         </div>
       </section>
+      <section id="revise" aria-labelledby="revision-title" hidden>
+        <header class="library-heading revision-heading">
+          <h2 id="revision-title" tabindex="-1">Revise by Topic</h2>
+          <button class="button button-primary" id="new-topic" type="button">New topic</button>
+        </header>
+        <div class="preview-card revision-reading" id="revision-unread" hidden>
+          <p class="status" id="revision-unread-status" role="status"></p>
+          <button class="button button-secondary" id="read-revision-scans" type="button">Read saved scans</button>
+          <button class="button button-secondary" id="stop-reading-scans" type="button" hidden>Stop after current</button>
+        </div>
+        <div class="revision-layout">
+          <details class="preview-card revision-topics" id="revision-topics-panel" open>
+            <summary class="preview-header disclosure-heading">Topics</summary>
+            <div class="transcript-body revision-topic-filter">
+              <label for="revision-subject">Subject</label>
+              <select id="revision-subject">
+                <option value="">All subjects</option>
+              </select>
+              <ul id="revision-topics-list"></ul>
+              <p class="status" id="revision-topics-status" role="status"></p>
+            </div>
+          </details>
+          <div class="revision-content">
+            <p class="status" id="revision-status" role="status"></p>
+            <div class="preview-card transcript-body" id="revision-empty">
+              <p>Choose a topic to find passages in your scanned notes and save them for revision.</p>
+            </div>
+            <section id="revision-topic" aria-labelledby="active-topic-name" hidden>
+              <header class="preview-card revision-topic-heading">
+                <div>
+                  <p id="active-topic-subject"></p>
+                  <h3 id="active-topic-name" tabindex="-1"></h3>
+                </div>
+                <button class="button button-secondary" id="edit-topic" type="button">Edit topic</button>
+              </header>
+              <div class="revision-switch" role="group" aria-label="Topic view">
+                <button class="button" id="show-find-passages" type="button" aria-pressed="true" aria-controls="revision-find">Find passages</button>
+                <button class="button" id="show-saved-passages" type="button" aria-pressed="false" aria-controls="revision-saved">Saved passages</button>
+              </div>
+              <div id="revision-find">
+                <form class="preview-card transcript-body library-controls" id="revision-search" role="search">
+                  <label for="revision-query">Find in your scanned notes</label>
+                  <div class="search-row">
+                    <input type="search" id="revision-query" maxlength="240" placeholder="A concept or question" required>
+                    <select id="revision-mode" aria-label="Passage search mode">
+                      <option value="meaning">Meaning</option>
+                      <option value="keywords">Keywords</option>
+                    </select>
+                    <button class="button button-primary" type="submit">Find</button>
+                  </div>
+                  <p class="status" id="revision-search-status" role="status"></p>
+                </form>
+                <ul class="revision-passage-list" id="revision-results" aria-label="Matching passages"></ul>
+              </div>
+              <div id="revision-saved" hidden>
+                <p class="status" id="revision-saved-status" role="status"></p>
+                <ul class="revision-passage-list" id="revision-saved-list" aria-label="Saved passages"></ul>
+              </div>
+            </section>
+          </div>
+        </div>
+      </section>
       <datalist id="subject-options"></datalist>
       <datalist id="tag-options"></datalist>
+      <dialog class="workspace-dialog" id="topic-dialog" aria-labelledby="topic-dialog-title">
+        <h2 id="topic-dialog-title">New topic</h2>
+        <form class="dialog-form revision-topic-filter" id="topic-form">
+          <label for="topic-name">Topic name</label>
+          <input id="topic-name" name="name" maxlength="120" placeholder="Connectivity" required>
+          <label for="topic-subject">Subject</label>
+          <input id="topic-subject" name="subject" list="subject-options" maxlength="100" placeholder="All subjects">
+          <p class="status" id="topic-dialog-status" role="status"></p>
+          <div class="crop-actions">
+            <button class="read-text" id="remove-topic" type="button" hidden>Remove topic</button>
+            <button class="button button-secondary" id="close-topic" type="button">Cancel</button>
+            <button class="button button-primary" type="submit" id="save-topic">Create topic</button>
+          </div>
+        </form>
+      </dialog>
+      <dialog class="workspace-dialog" id="revision-source" aria-labelledby="revision-source-title">
+        <header class="draft-header">
+          <h2 id="revision-source-title"></h2>
+          <button class="button button-secondary" id="close-revision-source" type="button">Close</button>
+        </header>
+        <div class="revision-source-layout">
+          <div>
+            <p class="revision-quote" id="revision-source-excerpt"></p>
+            <div class="scan-actions">
+              <button class="button button-secondary" id="locate-revision-source" type="button" hidden>Locate passage on scan</button>
+              <a class="download" id="revision-full-scan" target="_blank" rel="noopener">Open full scan</a>
+              <a class="download" id="revision-original" download hidden>Download original</a>
+            </div>
+            <p class="status" id="revision-source-status" role="status"></p>
+          </div>
+          <figure class="revision-source-figure" id="revision-source-figure" hidden>
+            <img id="revision-source-image" alt="Scan of the source page">
+            <span id="revision-source-marks" aria-hidden="true"></span>
+          </figure>
+        </div>
+      </dialog>
+      <template id="revision-passage-card">
+        <li class="preview-card revision-passage">
+          <button class="revision-thumb" type="button" aria-label="View source scan"><img alt="" loading="lazy"></button>
+          <div class="revision-passage-body">
+            <p class="revision-page-subject"></p>
+            <h4></h4>
+            <p class="revision-excerpt"></p>
+            <p class="revision-excerpt-note" hidden></p>
+            <div class="scan-actions">
+              <button class="read-text revision-view-source" type="button">View source</button>
+              <button class="button button-secondary revision-collect" type="button">Save passage</button>
+            </div>
+          </div>
+        </li>
+      </template>
       <dialog class="workspace-dialog" id="draft-dialog" aria-labelledby="draft-title">
         <header class="draft-header">
           <h2 id="draft-title">PDF pages</h2>

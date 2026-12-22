@@ -1,0 +1,268 @@
+.nav-revise {
+  border: 2px solid currentColor;
+  border-radius: 0.2rem;
+  background:
+    linear-gradient(currentColor, currentColor) center 30% / 55% 2px no-repeat,
+    linear-gradient(currentColor, currentColor) center 70% / 55% 2px no-repeat;
+}
+
+.revision-heading,
+.revision-topic-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.revision-heading {
+  margin-bottom: 1.05rem;
+}
+
+.revision-heading h2 {
+  margin: 0;
+}
+
+.revision-layout {
+  display: grid;
+  align-items: start;
+  gap: 0.85rem;
+}
+
+.revision-reading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.7rem;
+  padding: 0.7rem 0.9rem;
+  margin-bottom: 0.85rem;
+}
+
+.revision-reading .status {
+  flex: 1 1 12rem;
+  margin: 0;
+}
+
+.revision-topics summary {
+  display: list-item;
+  padding-block: 0.8rem;
+}
+
+.revision-topics:not([open]) summary {
+  border-bottom: 0;
+}
+
+.revision-topic-filter {
+  display: grid;
+  gap: 0.55rem;
+}
+
+.revision-topic-filter input,
+.revision-topic-filter select {
+  width: 100%;
+  min-width: 0;
+  min-height: 2.75rem;
+  padding: 0.55rem 0.7rem;
+  border: 1px solid #a5b3cc;
+  border-radius: 0.55rem;
+  background: var(--surface);
+  color: inherit;
+}
+
+.revision-topic-filter > label {
+  font-weight: 650;
+  font-size: 0.875rem;
+}
+
+#revision-topics-list,
+.revision-passage-list {
+  display: grid;
+  gap: 0.55rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+#revision-topics-list a {
+  display: grid;
+  gap: 0.2rem;
+  min-height: 2.75rem;
+  padding: 0.6rem 0.65rem;
+  border: 1px solid var(--border);
+  border-radius: 0.55rem;
+  color: var(--accent-dark);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+#revision-topics-list a[aria-current="true"],
+#revision-topics-list a:hover {
+  background: var(--soft);
+}
+
+#revision-topics-list small,
+.revision-page-subject,
+#active-topic-subject,
+.revision-excerpt-note {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.revision-content {
+  min-width: 0;
+}
+
+#revision-empty p,
+.revision-topic-heading :is(h3, p) {
+  margin: 0;
+}
+
+.revision-topic-heading {
+  padding: 0.8rem 0.95rem;
+  overflow-wrap: anywhere;
+}
+
+.revision-topic-heading h3 {
+  font-size: 1.3rem;
+}
+
+.revision-topic-heading p:not(:empty) {
+  margin-bottom: 0.25rem;
+}
+
+.revision-switch {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  margin-block: 0.75rem;
+}
+
+.revision-switch button {
+  border-color: var(--border);
+  background: var(--surface);
+  color: var(--accent-dark);
+}
+
+.revision-switch button[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--soft);
+}
+
+.revision-passage-list:not(:empty) {
+  margin-top: 0.75rem;
+}
+
+.revision-passage {
+  display: grid;
+  grid-template-columns: clamp(3rem, 16vw, 6rem) minmax(0, 1fr);
+  align-items: start;
+  gap: 0.7rem;
+  padding: 0.75rem;
+  overflow-wrap: anywhere;
+}
+
+.revision-thumb {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  min-height: 3.25rem;
+  aspect-ratio: 3 / 4;
+  padding: 0.17rem;
+  border: 1px solid var(--border);
+  border-radius: 0.38rem;
+  background: var(--soft);
+  cursor: pointer;
+}
+
+.revision-thumb img {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  object-fit: contain;
+}
+
+.revision-passage-body {
+  display: grid;
+  gap: 0.42rem;
+  min-width: 0;
+}
+
+.revision-passage-body :is(p, h4) {
+  margin: 0;
+}
+
+.revision-page-subject:empty {
+  display: none;
+}
+
+.revision-excerpt,
+.revision-quote {
+  line-height: 1.55;
+  white-space: pre-wrap;
+}
+
+.revision-excerpt mark {
+  border-radius: 0.13rem;
+  background: #fff0ba;
+  color: inherit;
+}
+
+#topic-dialog {
+  width: min(34rem, calc(100% - 1rem));
+}
+
+#revision-source {
+  width: min(58rem, calc(100% - 1rem));
+}
+
+#revision-source-title {
+  overflow-wrap: anywhere;
+}
+
+.revision-source-layout {
+  display: grid;
+  align-items: start;
+  gap: 1rem;
+  margin-top: 0.8rem;
+}
+
+.revision-quote {
+  margin: 0 0 0.55rem;
+  padding: 0.75rem;
+  border-radius: 0.55rem;
+  background: var(--soft);
+  overflow-wrap: anywhere;
+}
+
+.revision-source-figure {
+  position: relative;
+  margin: 0;
+  background: var(--soft);
+}
+
+.revision-source-figure img {
+  display: block;
+  width: 100%;
+}
+
+#revision-source-marks {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.revision-source-mark {
+  position: absolute;
+  border: 2px solid #205acb;
+  background: #679dff55;
+}
+
+@media (min-width: 48rem) {
+  .revision-layout {
+    grid-template-columns: 15.5rem minmax(0, 1fr);
+  }
+
+  .revision-source-layout {
+    grid-template-columns: minmax(13rem, 35%) minmax(0, 1fr);
+  }
+}

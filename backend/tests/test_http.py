@@ -50,6 +50,134 @@ class HttpTests(unittest.IsolatedAsyncioTestCase):
             "/scan", data=fields, files={"photo": ("photo.png", self.original, "image/png")},
         )
 
+    async def test_revision_search_collects_passages_and_highlights_a_source_line(self):
+        library = app.state.library
+        page_id = uuid4()
+        excerpt = "Every cut separates vertices into two sets."
+        library.save(page_id, "Lecture 8", f"Definitions\n{excerpt}\n\nSpanning trees.", self.original, "Graph Theory")
+        library.save(uuid4(), "Circuits", "A cut separates signal paths.", self.original, "Electronics")
+        library.save(uuid4(), "Connectivity diagram", "", self.original, "Graph Theory")
+
+        topic = (await self.http.post("/revision/topics", json={
+            "name": "  Cut ", "subject": "Graph Theory",
+        })).json()
+        duplicate = await self.http.post("/revision/topics", json={"name": "cut", "subject": "graph theory"})
+        self.assertEqual(duplicate.json()["id"], topic["id"])
+        detail_url = f"/revision/topics/{topic['id']}"
+        results = await self.http.get("/revision/search", params={
+            "q": "What separates vertices?", "subject": topic["subject"], "mode": "keywords",
+        })
+        match, = results.json()["results"]
+        self.assertEqual(match["page_id"], str(page_id))
+        self.assertIn(excerpt, match["excerpt"])
+        self.assertIn("vertices", match["matches"])
+        with patch("backend.app.services.passages.search_model", side_effect=FileNotFoundError):
+            meaning = await self.http.get("/revision/search", params={
+                "q": "cut", "subject": topic["subject"], "mode": "meaning",
+            })
+        self.assertEqual(meaning.json()["mode"], "keywords")
+        whole_scan, = (await self.http.get("/revision/search", params={
+            "q": "Connectivity diagram", "mode": "keywords",
+        })).json()["results"]
+        self.assertEqual(whole_scan["excerpt"], "")
+
+        saved = await self.http.post(f"{detail_url}/passages", json=match)
+        repeated = await self.http.post(f"{detail_url}/passages", json=match)
+        self.assertEqual(saved.json(), repeated.json())
+        self.assertEqual((await self.http.post(f"{detail_url}/passages", json={
+            "page_id": str(page_id), "excerpt": "Content absent from the notes.",
+        })).status_code, 409)
+        topics = (await self.http.get("/revision/topics")).json()
+        self.assertEqual((topics[0]["saved_count"], topics[0]["matching_pages"]), (1, 1))
+        stored, = (await self.http.get(detail_url)).json()["passages"]
+        self.assertEqual(stored["excerpt"], match["excerpt"])
+
+        source_url = f"/revision/pages/{page_id}"
+        preview = await self.http.get(source_url + "/preview", params={"small": True})
+        self.assertEqual(preview.headers["content-type"], "image/jpeg")
+        self.assertLessEqual(max(Image.open(BytesIO(preview.content)).size), 360)
+        request = {"excerpt": stored["excerpt"], "revision": preview.headers["x-page-revision"]}
+        fragments = [
+            {"text": "A separate drawing", "confidence": 0.9, "x": 0.1, "y": 0.8, "width": 0.4, "height": 0.1},
+            {"text": excerpt, "confidence": 0.9, "x": 0.2, "y": 0.5, "width": 0.5, "height": 0.1},
+        ]
+        with patch.object(app.state.ocr, "recognize_fragments", return_value=[fragments]):
+            location = await self.http.post(source_url + "/locate", json=request)
+        box, = location.json()["boxes"]
+        self.assertAlmostEqual(box["x"], 0.2)
+        self.assertAlmostEqual(box["y"], 0.45)
+        library.update(page_id, "Lecture 8", "Graph Theory", "The transcript has been corrected.")
+        self.assertEqual((await self.http.post(source_url + "/locate", json=request)).status_code, 409)
+        stored, = (await self.http.get(detail_url)).json()["passages"]
+        self.assertTrue(stored["excerpt_changed"])
+        self.assertTrue(library.remove(page_id))
+        self.assertEqual((await self.http.get(detail_url)).json()["passages"], [])
+
+    async def test_revision_reads_blank_scans_and_preserves_later_transcript_edits(self):
+        library = app.state.library
+        unread_id, edited_id = uuid4(), uuid4()
+        library.save(unread_id, "Reading list", " \u00a0", self.original, "Graph Theory")
+        library.save(edited_id, "Tutorial", "", self.original, "Graph Theory")
+        self.assertCountEqual((await self.http.get("/revision/unread")).json(), [str(unread_id), str(edited_id)])
+
+        transcript = "Cut vertices occur in this example."
+        with patch.object(app.state.ocr, "recognize", return_value=[transcript]) as recognize:
+            read_url = f"/revision/pages/{unread_id}/read"
+            self.assertEqual((await self.http.post(read_url)).json(), {"status": "added"})
+            self.assertEqual((await self.http.post(read_url)).json(), {"status": "skipped"})
+            recognize.assert_called_once()
+        self.assertEqual(library.image(unread_id), self.original)
+        result, = (await self.http.get("/revision/search", params={
+            "q": "cut vertices", "mode": "keywords",
+        })).json()["results"]
+        self.assertEqual(result["excerpt"], transcript)
+        self.assertEqual((await self.http.get("/revision/unread")).json(), [str(edited_id)])
+
+        def edit_while_reading(_image):
+            library.update(edited_id, "Tutorial", "Graph Theory", "A corrected transcript.")
+            return ["The delayed OCR result."]
+
+        with patch.object(app.state.ocr, "recognize", side_effect=edit_while_reading):
+            response = await self.http.post(f"/revision/pages/{edited_id}/read")
+        self.assertEqual(response.json(), {"status": "skipped"})
+        self.assertEqual(library.page(edited_id)["transcript"], "A corrected transcript.")
+        self.assertEqual((await self.http.get("/revision/unread")).json(), [])
+
+    async def test_revision_topics_restore_with_library_and_merge_under_existing_topic(self):
+        library = app.state.library
+        page_id = uuid4()
+        excerpt = "A graph is connected when paths join every pair of vertices."
+        library.save(page_id, "Lecture 7", excerpt, self.original, "Graph Theory")
+        labels = {"name": "Connectivity", "subject": "Graph Theory"}
+        original_topic = (await self.http.post("/revision/topics", json=labels)).json()["id"]
+        attachment = {"page_id": str(page_id), "excerpt": excerpt}
+        self.assertEqual((await self.http.post(f"/revision/topics/{original_topic}/passages", json=attachment)).status_code, 200)
+        backup = (await self.http.get("/library.sqlite3")).content
+        self.assertEqual((await self.http.delete(f"/revision/topics/{original_topic}")).status_code, 204)
+        new_topic = (await self.http.post("/revision/topics", json=labels)).json()["id"]
+        with patch.object(app.state, "access_password", "revision-test"):
+            rejected = await self.http.get("/revision/topics")
+            self.assertEqual(rejected.status_code, 401)
+        library.update(page_id, "Edited lecture 7", "Graph Theory", excerpt)
+
+        headers = {"Content-Type": BACKUP_MEDIA_TYPE}
+        for _ in range(2):
+            restored = await self.http.post("/library/restore", content=backup, headers=headers)
+            self.assertEqual(restored.json(), {"added": 0, "skipped": 1})
+        listed, = (await self.http.get("/revision/topics")).json()
+        self.assertEqual(listed["id"], new_topic)
+        detail_url = f"/revision/topics/{new_topic}"
+        passage, = (await self.http.get(detail_url)).json()["passages"]
+        self.assertEqual(passage["title"], "Edited lecture 7")
+        self.assertEqual(passage["excerpt"], excerpt)
+        renamed = await self.http.patch(detail_url, json={"name": "Paths and cuts", "subject": "Graph Theory"})
+        self.assertEqual(renamed.status_code, 204)
+        self.assertEqual((await self.http.get(detail_url)).json()["name"], "Paths and cuts")
+        removed = await self.http.delete(f"{detail_url}/passages/{passage['id']}")
+        self.assertEqual(removed.status_code, 204)
+        self.assertEqual((await self.http.get(detail_url)).json()["passages"], [])
+        self.assertEqual(library.image(page_id), self.original)
+
     async def test_hosted_password_protects_library_and_preserves_same_origin_requests(self):
         auth = ("notelens", "hosted-test-password")
         with patch.object(app.state, "access_password", auth[1]):

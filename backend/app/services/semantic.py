@@ -70,6 +70,10 @@ class SemanticSearch:
         ranked.sort(key=lambda item: item[0], reverse=True)
         return [page for _, page in ranked[:20]]
 
+    def scores(self, query: str, passages: list[str]) -> list[float]:
+        query_vectors = self._embed(query)
+        return [float((self._embed(passage) @ query_vectors.T).max()) for passage in passages]
+
 
 @lru_cache(maxsize=1)
 def search_model() -> SemanticSearch:
